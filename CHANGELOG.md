@@ -38,6 +38,13 @@ was waiting on is done: IANA registered tag 44252 on 2026-08-19 — see
   linters now ask for `minimatch` 11 and leave GHSA-g3hv-75wg-m249 behind,
   so the nightly audit is down from twelve findings to two, both through
   typedoc, which is still 0.28.20 and still asks for `minimatch ^10`.
+- **`cross-spawn` 7.1.2 in the lock file** (from 7.0.6), for
+  GHSA-ghv9-86vm-4v8m (critical: command injection on Windows when spawning
+  batch files). It comes in only through eslint, whose `^7.0.6` already
+  admits the fix. With it, eslint 10.16.0, typescript-eslint 8.74.0, vitest
+  and `@vitest/coverage-v8` 5.1.2, fast-check 4.11.0, globals 17.15.0 and
+  `@types/node` 26.6.11. The audit is back to the two typedoc findings, now
+  for GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4 together.
 
 ## [0.12.0] — 2026-11-01
 
