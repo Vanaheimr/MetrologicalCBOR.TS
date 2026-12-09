@@ -50,6 +50,16 @@ was waiting on is done: IANA registered tag 44252 on 2026-08-19 — see
   of minimatch's shared matcher cache, fixed from 11.0.10), inside eslint's
   `^11.0.5`. With it typescript-eslint 8.75.0 and the examples'
   `@noble/curves` 2.5.0. The audit is still the two typedoc findings.
+- **The nightly audit accepts those two findings by name, and nothing
+  else** (`npm run check:audit`, `scripts/audit.ts`). It runs `npm audit`
+  and lets GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4 through on minimatch
+  only while typedoc is the one package pulling it in, with the reason and
+  TypeStrong/typedoc#3150 beside the entry. Any other advisory of moderate
+  severity or above, or the same two through any other package, still
+  turns the nightly red, and an accepted advisory that stops being reported
+  leaves a warning to delete its entry. Until now the step was red every
+  night for a cause known since November, and a new finding would have
+  arrived in a run that was red already.
 
 ## [0.12.0] — 2026-11-01
 

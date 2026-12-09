@@ -142,22 +142,19 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Audit the dependency tree
-        # Red on GHSA-g3hv-75wg-m249 (moderate, a denial of service in
-        # minimatch through amplified glob patterns) and GHSA-c859-jr93-m5j4
-        # (moderate, minimatch.escape() matching more or less than its input),
-        # and red until typedoc moves. They are fixed from minimatch 11.0.1 and
-        # 11.0.8. eslint and typescript-eslint ask for 11 and are clear of
-        # both; typedoc is the one path left. Its 0.28.20 — still the newest
-        # release, still
-        # asking for `minimatch ^10` — calls `mini.matchOne(...)` from
-        # `glob().shouldRecurse` whenever the walk that expands `entryPoints`
-        # descends into a subdirectory of `src/`, and this repository has six.
-        # minimatch kept `matchOne` public through 10.2.6 and left only the
-        # private `#matchOne` from 11.0.0 on, so in every release from 11.0.0
-        # to 11.0.10 that call throws
-        # `TypeError: mini.matchOne is not a function`. Everything that closes
-        # the advisories therefore breaks `docs:api`, and there is no lower 11.x
-        # to pin: this step is not waiting on a release of minimatch but on
-        # typedoc. The globs are this repository's own configuration and the
-        # package has no runtime dependencies — CHANGELOG 0.12.0 has the rest.
-        run: npm audit --audit-level=moderate
+        # `npm audit --audit-level=moderate`, except for the advisories that
+        # scripts/audit.ts accepts by name, each on one package and only
+        # through the packages it names. Today that is GHSA-g3hv-75wg-m249 and
+        # GHSA-c859-jr93-m5j4 on minimatch 10, through typedoc alone: typedoc
+        # 0.28.20 — still the newest release, still asking for `minimatch ^10`
+        # — calls `mini.matchOne(...)` from `glob().shouldRecurse` whenever
+        # the walk that expands `entryPoints` descends into a subdirectory of
+        # `src/`, and this repository has six. minimatch kept `matchOne`
+        # public through 10.2.6 and has only the private `#matchOne` from
+        # 11.0.0 on, up to 11.0.12 at least, so every release that closes the
+        # advisories breaks `docs:api`. The globs are this repository's own
+        # configuration and the package has no runtime dependencies. Anything
+        # else of moderate severity or above still turns this step red, and
+        # an accepted advisory that is no longer reported leaves a warning to
+        # delete its entry (TypeStrong/typedoc#3150).
+        run: npm run check:audit
