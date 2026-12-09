@@ -45,6 +45,11 @@ was waiting on is done: IANA registered tag 44252 on 2026-08-19 — see
   and `@vitest/coverage-v8` 5.1.2, fast-check 4.11.0, globals 17.15.0 and
   `@types/node` 26.6.11. The audit is back to the two typedoc findings, now
   for GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4 together.
+- **eslint's own `minimatch` 11.0.12 in the lock file** (from 11.0.9), for
+  GHSA-3924-r96c-gp9w (low: a proto key bypassing the cache-key weighting
+  of minimatch's shared matcher cache, fixed from 11.0.10), inside eslint's
+  `^11.0.5`. With it typescript-eslint 8.75.0 and the examples'
+  `@noble/curves` 2.5.0. The audit is still the two typedoc findings.
 
 ## [0.12.0] — 2026-11-01
 
