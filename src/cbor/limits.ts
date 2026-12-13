@@ -72,15 +72,32 @@ export const DEFAULT_LIMITS: DecodeLimits = Object.freeze({
 
 /**
  * Fills the gaps in a partial set of limits from {@link DEFAULT_LIMITS}.
+ *
+ * A limit given as `undefined` is a gap too, as it would be for a caller
+ * passing on an options object whose fields are optional. Keys that are not
+ * limits are left out of the result.
+ *
+ * @throws {RangeError} if a limit is not a non-negative safe integer.
  */
 export function resolveLimits(limits?: Partial<DecodeLimits>): DecodeLimits {
+
     if (limits === undefined)
         return DEFAULT_LIMITS;
 
-    const resolved = { ...DEFAULT_LIMITS, ...limits };
-    for (const [name, value] of Object.entries(resolved)) {
-        if (!Number.isSafeInteger(value) || value < 0)
+    const resolved: Record<string, number> = {};
+
+    for (const [name, fallback] of Object.entries(DEFAULT_LIMITS)) {
+
+        const given: unknown = (limits as Record<string, unknown>)[name];
+        const value: unknown = given === undefined ? fallback : given;
+
+        if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
             throw new RangeError(name + ' must be a non-negative safe integer.');
+
+        resolved[name] = value;
+
     }
-    return Object.freeze(resolved);
+
+    return Object.freeze(resolved) as unknown as DecodeLimits;
+
 }

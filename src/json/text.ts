@@ -70,6 +70,25 @@ const LAST_INSTANT         = 253402300799999n;
 const MAX_DEPTH            = 64;
 const MAX_DECIMAL_EXPONENT = 65536n;
 
+/** How much of an offending number an error message quotes before eliding the middle. */
+const MAX_QUOTED_NUMBER    = 40;
+
+
+/**
+ * The number as written, for an error message. A number refused for its size
+ * can be thousands of characters long, so only both ends of it are quoted.
+ */
+function quotedNumber(written: string): string {
+
+    if (written.length <= MAX_QUOTED_NUMBER)
+        return `'${written}'`;
+
+    const half = MAX_QUOTED_NUMBER / 2;
+
+    return `'${written.slice(0, half)}…${written.slice(-half)}' (${String(written.length)} characters)`;
+
+}
+
 
 // ---------------------------------------------------------------------------
 // CBOR to JSON text
@@ -654,11 +673,13 @@ class JsonTextParser {
         }
 
         if (!Number.isSafeInteger(scale) || Math.abs(scale) > Number(MAX_DECIMAL_EXPONENT))
-            throw new McborError('ERR_JSON_PRECISION', 'Decimal exponent outside the supported range.');
+            throw new McborError('ERR_JSON_PRECISION',
+                                 `The decimal exponent of ${quotedNumber(written)} is beyond what this profile reconstructs.`);
 
         digits = digits.replace(/^0+/, '');
         if (digits.length > 0 && digits.length + Math.max(scale, 0) > MAX_MANTISSA_DIGITS)
-            throw new McborError('ERR_JSON_PRECISION', 'The number exceeds the supported mantissa size.');
+            throw new McborError('ERR_JSON_PRECISION',
+                                 `The mantissa of ${quotedNumber(written)} has more than ${String(MAX_MANTISSA_DIGITS)} digits.`);
 
         const exponent = BigInt(scale);
         const mantissa = BigInt(digits || '0') * (negative ? -1n : 1n);

@@ -33,7 +33,8 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_LIMITS }        from '../../src/cbor/limits.js';
+import { DEFAULT_LIMITS, resolveLimits } from '../../src/cbor/limits.js';
+import type { DecodeLimits }     from '../../src/cbor/limits.js';
 import { decodeHex }             from '../../src/cbor/index.js';
 import { decodeMetrologicalValue } from '../../src/codec/index.js';
 import { hexToBytes }            from '../../src/cbor/hex.js';
@@ -59,9 +60,21 @@ describe('bounds before conversion', () => {
     });
 
     it.each(Object.keys(DEFAULT_LIMITS))('validates %s before reading any bytes', name => {
-        for (const value of [-1, 0.1, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1, undefined])
+        for (const value of [-1, 0.1, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1, '1', null])
             expect(() => decodeHex('00', { limits: { [name]: value } })).toThrow(RangeError);
         expect(() => decodeHex('00', { limits: { [name]: 1 } })).not.toThrow();
+    });
+
+    it('takes a limit given as undefined from the defaults and drops keys that are not limits', () => {
+        const given = { maxDepth: undefined, maxBignumBytes: 8, unrelated: 5 } as unknown as Partial<DecodeLimits>;
+        expect(resolveLimits(given)).toEqual({ ...DEFAULT_LIMITS, maxBignumBytes: 8 });
+        expect(Object.isFrozen(resolveLimits(given))).toBe(true);
+    });
+
+    it('quotes the offending JSON number, shortened when it is long', () => {
+        expect(() => jsonTextToMcbor('1e70000')).toThrow("The decimal exponent of '1e70000'");
+        const long = '9'.repeat(1001);
+        expect(() => jsonTextToMcbor(long)).toThrow(`'${'9'.repeat(20)}…${'9'.repeat(20)}' (1001 characters) has more than 1000 digits`);
     });
 
     it('counts significant digits, including trailing zeros, before expanding a reading', () => {
