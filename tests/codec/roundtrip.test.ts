@@ -30,7 +30,7 @@ import { describe, expect, it }  from 'vitest';
 
 import { bytesToHex }            from '../../src/cbor/hex.js';
 import { decodeMetrologicalValue, encodeMetrologicalValue } from '../../src/codec/index.js';
-import { decimal, integer }      from '../../src/model/decimal.js';
+import { MAX_MANTISSA_DIGITS, decimal, integer } from '../../src/model/decimal.js';
 import type { DecimalNumber }    from '../../src/model/decimal.js';
 import { SI_PREFIX_EXPONENTS }   from '../../src/model/prefix.js';
 import { factor, unitById, unitBySymbol, unitExponent, unitProduct } from '../../src/model/unit.js';
@@ -40,6 +40,9 @@ import type { Uncertainty }      from '../../src/model/uncertainty.js';
 import { metrologicalValue }     from '../../src/model/value.js';
 import type { MetrologicalValue } from '../../src/model/value.js';
 import { STANDARD_UNITS }        from '../../src/registry/units.generated.js';
+import { parseMetrologicalValue } from '../../src/text/parse.js';
+import { formatMetrologicalValue } from '../../src/text/format.js';
+import { jsonTextToMcbor, mcborToJsonText } from '../../src/json/text.js';
 
 
 // ---------------------------------------------------------------------------
@@ -121,6 +124,35 @@ const anyValue: fc.Arbitrary<MetrologicalValue> = fc.record({
 // ---------------------------------------------------------------------------
 
 describe('round trips', () => {
+
+    it('preserves generated boundary mantissas and scales through CBOR, text and JSON', () => {
+        const bits = fc.constantFrom(53, 63, 64, 65, 1023, 1024, 1025, 3321);
+        const boundary = fc.oneof(
+            bits.map(n => 1n << BigInt(n)),
+            fc.constant(10n ** BigInt(MAX_MANTISSA_DIGITS) - 2n),
+        );
+        fc.assert(fc.property(boundary, fc.boolean(), fc.integer({ min: -1, max: 1 }),
+                              fc.constantFrom(0, 1, 2, 308, 1000, 10000), (base, negative, delta, scale) => {
+            const n = (base + BigInt(delta)) * (negative ? -1n : 1n);
+            const reading = metrologicalValue({ value: scale === 0 ? integer(n) : decimal(n, -scale), unit: unitById(4) });
+            const bytes = encodeMetrologicalValue(reading);
+            const decoded = decodeMetrologicalValue(bytes);
+            expect(decoded.equalsRepresentation(reading)).toBe(true);
+            expect(parseMetrologicalValue(formatMetrologicalValue(decoded)).equalsRepresentation(reading)).toBe(true);
+            expect(bytesToHex(jsonTextToMcbor(mcborToJsonText(bytes), { readings: 'auto' }))).toBe(bytesToHex(bytes));
+        }), { numRuns: 200 });
+    });
+
+    it.each([308, 309, MAX_MANTISSA_DIGITS])('preserves %i digits with default options', digits => {
+        const magnitude = 10n ** BigInt(digits) - 1n;
+        for (const mantissa of [magnitude, -magnitude]) {
+            for (const value of [integer(mantissa), decimal(mantissa, -2)]) {
+                const reading = metrologicalValue({ value, unit: unitById(4) });
+                const bytes   = encodeMetrologicalValue(reading);
+                expect(decodeMetrologicalValue(bytes).equalsRepresentation(reading)).toBe(true);
+            }
+        }
+    });
 
     it('a reading survives the wire unchanged', () => {
 

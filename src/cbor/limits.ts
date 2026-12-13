@@ -49,9 +49,8 @@ export interface DecodeLimits {
     /**
      * The longest bignum mantissa, in bytes.
      *
-     * 128 bytes is a 1024-bit integer. No instrument reports a reading that
-     * needs one; the limit exists so that a claimed length cannot turn into
-     * unbounded work.
+     * The default fits every 1,000-digit mantissa the model can encode:
+     * ceil(1000 * log2(10) / 8) = 416 bytes.
      */
     readonly maxBignumBytes: number;
 
@@ -67,7 +66,7 @@ export const DEFAULT_LIMITS: DecodeLimits = Object.freeze({
     maxStringBytes:  16 * 1024 * 1024,
     maxArrayItems:   1_000_000,
     maxMapPairs:     1_000_000,
-    maxBignumBytes:  128,
+    maxBignumBytes:  416,
 });
 
 
@@ -75,7 +74,13 @@ export const DEFAULT_LIMITS: DecodeLimits = Object.freeze({
  * Fills the gaps in a partial set of limits from {@link DEFAULT_LIMITS}.
  */
 export function resolveLimits(limits?: Partial<DecodeLimits>): DecodeLimits {
-    return limits === undefined
-               ? DEFAULT_LIMITS
-               : Object.freeze({ ...DEFAULT_LIMITS, ...limits });
+    if (limits === undefined)
+        return DEFAULT_LIMITS;
+
+    const resolved = { ...DEFAULT_LIMITS, ...limits };
+    for (const [name, value] of Object.entries(resolved)) {
+        if (!Number.isSafeInteger(value) || value < 0)
+            throw new RangeError(name + ' must be a non-negative safe integer.');
+    }
+    return Object.freeze(resolved);
 }

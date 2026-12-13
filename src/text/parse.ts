@@ -36,7 +36,7 @@ import { ValueError }              from '../errors.js';
 import { invariant }               from '../invariant.js';
 import { UnitRegistry }            from '../registry/index.js';
 import type { UnitDefinition }     from '../registry/types.js';
-import { integer, parseDecimal }   from '../model/decimal.js';
+import { checkMantissaDigits, integer, parseDecimal } from '../model/decimal.js';
 import type { DecimalNumber }      from '../model/decimal.js';
 import { SIPrefix, assertSIPrefix, prefixBySymbol } from '../model/prefix.js';
 import { factor, namedUnit, unitExponent, unitProduct } from '../model/unit.js';
@@ -221,8 +221,12 @@ function readNumberText(text: string): DecimalNumber {
 
     const parsed = parseDecimal(text);
 
-    if (parsed.kind === 'decimal' && parsed.exponent >= 0)
+    if (parsed.kind === 'decimal' && parsed.exponent >= 0) {
+        if (parsed.mantissa === 0n)
+            return integer(0n);
+        checkMantissaDigits(parsed.mantissa.toString().replace(/^-/, '').length + parsed.exponent);
         return integer(parsed.mantissa * 10n ** BigInt(parsed.exponent));
+    }
 
     return parsed;
 

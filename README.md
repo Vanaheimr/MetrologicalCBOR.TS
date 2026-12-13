@@ -100,6 +100,13 @@ What JSON cannot hold exactly is refused rather than rounded: an integer beyond
 2^53 is an error, not the nearest double. Byte strings, floats and dates
 convert one way, and say so.
 
+For exact JSON number tokens use `jsonTextToMcbor`. Its limit is 1,000
+mantissa digits, including trailing zeros and any zeros added when expanding
+a positive exponent to an integer. Leading zeros do not consume this budget.
+The adjusted decimal exponent must be between −65,536 and 65,536.
+The CBOR reader accepts up to 416 bytes per bignum by default. Custom
+decode limits must be non-negative safe integers.
+
 **Which strings are readings is the caller's decision, and there is no default
 guess.** `readings` defaults to `'none'`: a string stays a string. Turning a
 prose field into a measurement is the failure nothing downstream can notice —
@@ -308,6 +315,42 @@ The specification lives in
 and is not committed here — `npm run fetch:spec` retrieves it, and the suites
 that compare against it skip rather than fail where it is absent.
 
+### Recording conformance results
+
+The development runner works independently of the COSE library. After
+`npm run fetch:spec`, select one of the local annex profiles.
+
+```sh
+npm run conformance -- --profile mcbor values-result.json
+npm run conformance -- --profile json documents-result.json
+npm run conformance -- --profile all annex-result.json
+```
+
+The mCBOR profile covers values and invalid values. The JSON profile covers
+documents and JSON-to-CBOR conversion. For explicitly pinned input files use
+`npm run conformance -- --protocol 1 result.json path/to/values.json`.
+The runner records observations, the package and protocol versions and
+SHA-256 digests of the input files in order. The comparison project supplies
+additional suites, exchanges results with C# and evaluates conformance.
+
+### Performance and independent verification
+
+Run `npm run benchmark` to build the bundle and measure the library in
+process. The fixtures cover energy readings, uncertainty, products of
+units, a 1,000-digit mantissa and JSON arrays of 1,000 and 100,000 readings.
+Each operation gets one warm-up batch and seven timed batches. The report
+in `benchmarks/results.json` contains per-operation sample times, median,
+nearest-rank p95, readings per second, peak process RSS and raw and gzipped
+ES module sizes. The operations use the TypeScript source. RSS includes the
+runtime and fixtures. Use `npm run benchmark -- --quick` for a smaller run.
+
+When the independent Python adapter is available, run
+`npm run test:interop -- ../../runners/python/runner.py` from this checkout.
+It generates 96 readings and checks both readers' exact bytes and text,
+including integer boundaries and large decimal scales. The parent comparison
+project runs this check automatically. Python is optional for standalone
+library development and is never imported by the runtime library.
+
 Further reading, all of it in the repository:
 [the conformance matrix](https://github.com/Vanaheimr/MetrologicalCBOR.TS/blob/master/docs/conformance.md),
 [the text grammar](https://github.com/Vanaheimr/MetrologicalCBOR.TS/blob/master/docs/text-format.md),
@@ -320,12 +363,11 @@ in a library that parses signed, legally relevant measurement data.
 ## Publishing
 
 ```
-npm version 0.12.0 --no-git-tag-version
-git commit -a
-git tag -s v0.12.0 -m "v0.12.0"
-git push origin master v0.12.0
-git push git1 master v0.12.0
-git push git2 master v0.12.0
+# After merging the version bump and changelog for 0.13.0 into master
+git tag -s v0.13.0 -m "v0.13.0"
+git push origin master v0.13.0
+git push git1 master v0.13.0
+git push git2 master v0.13.0
 
 npm run verify
 npm pack --dry-run

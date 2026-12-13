@@ -110,7 +110,7 @@ export type McborErrorCode =
     /** A JSON value with no CBOR counterpart. */
     | 'ERR_JSON_TYPE'
 
-    /** A division was asked for without stating the scale to round it to. */
+    /** A number cannot supply an exact integer, or division needs rounding. */
     | 'ERR_VALUE_INEXACT'
 
     /** An SI prefix that is not one of the 25 canonical exponents. Section 3.3. */

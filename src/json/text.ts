@@ -36,6 +36,7 @@
  */
 
 import { McborError }                 from '../errors.js';
+import { MAX_MANTISSA_DIGITS }        from '../model/decimal.js';
 import { METROLOGICAL_VALUE_TAG }     from '../tag.js';
 import { decode as decodeCbor }       from '../cbor/reader.js';
 import { encode as encodeCbor }       from '../cbor/writer.js';
@@ -632,36 +633,40 @@ class JsonTextParser {
         const written  = match[0];
         this.position += written.length;
 
-        if (!/[.eE]/.test(written))
-            return { type: 'int', value: BigInt(written) };
-
-        let digits   = written;
-        let exponent = 0n;
+        const negative = written.startsWith('-');
+        let digits     = negative ? written.slice(1) : written;
+        let scale      = 0;
 
         const e = /[eE]/.exec(digits);
 
         if (e !== null) {
-            exponent = BigInt(digits.slice(e.index + 1));
+            // Only a bounded integer exponent survives the range check.
+            // Avoid constructing an arbitrary-size bigint from its spelling.
+            scale    = Number(digits.slice(e.index + 1));
             digits   = digits.slice(0, e.index);
         }
 
         const point = digits.indexOf('.');
 
         if (point >= 0) {
-            exponent -= BigInt(digits.length - point - 1);
+            scale    -= digits.length - point - 1;
             digits    = digits.slice(0, point) + digits.slice(point + 1);
         }
 
-        if (exponent > MAX_DECIMAL_EXPONENT || exponent < -MAX_DECIMAL_EXPONENT)
-            throw new McborError('ERR_JSON_PRECISION',
-                                 `The decimal exponent of '${written}' is beyond what this profile reconstructs.`);
+        if (!Number.isSafeInteger(scale) || Math.abs(scale) > Number(MAX_DECIMAL_EXPONENT))
+            throw new McborError('ERR_JSON_PRECISION', 'Decimal exponent outside the supported range.');
 
-        const mantissa = BigInt(digits);
+        digits = digits.replace(/^0+/, '');
+        if (digits.length > 0 && digits.length + Math.max(scale, 0) > MAX_MANTISSA_DIGITS)
+            throw new McborError('ERR_JSON_PRECISION', 'The number exceeds the supported mantissa size.');
+
+        const exponent = BigInt(scale);
+        const mantissa = BigInt(digits || '0') * (negative ? -1n : 1n);
 
         // A decimal fraction states decimal places and its exponent is
         // negative on the wire; anything else is the integer it equals.
         if (exponent >= 0n)
-            return { type: 'int', value: mantissa * 10n ** exponent };
+            return { type: 'int', value: mantissa === 0n ? 0n : mantissa * 10n ** exponent };
 
         return {
             type:  'tag',
