@@ -31,7 +31,7 @@
  */
 
 import { UnitRegistry }            from '../registry/index.js';
-import { exponentOf, formatDecimal, mantissaOf } from '../model/decimal.js';
+import { compareDecimal, exponentOf, formatDecimal, integer, mantissaOf } from '../model/decimal.js';
 import type { DecimalNumber }      from '../model/decimal.js';
 import { SIPrefix, prefixSymbol }  from '../model/prefix.js';
 import { tryResolveUnitToken }     from './parse.js';
@@ -226,7 +226,8 @@ function formatExtensions(value: Uncertainty, ascii: boolean): string {
 
     let out = '';
 
-    if (value.coverageFactor !== undefined)
+    // Section 2.5 omits numerical unity even when the wire preserves its scale.
+    if (value.coverageFactor !== undefined && compareDecimal(value.coverageFactor, integer(1)) !== 0)
         out += `, k=${formatNumber(value.coverageFactor)}`;
 
     if (value.coverageProbability !== undefined)

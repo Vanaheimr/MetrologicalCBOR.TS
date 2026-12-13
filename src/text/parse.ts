@@ -36,7 +36,7 @@ import { ValueError }              from '../errors.js';
 import { invariant }               from '../invariant.js';
 import { UnitRegistry }            from '../registry/index.js';
 import type { UnitDefinition }     from '../registry/types.js';
-import { checkMantissaDigits, integer, parseDecimal } from '../model/decimal.js';
+import { checkMantissaDigits, compareDecimal, integer, parseDecimal } from '../model/decimal.js';
 import type { DecimalNumber }      from '../model/decimal.js';
 import { SIPrefix, assertSIPrefix, prefixBySymbol } from '../model/prefix.js';
 import { factor, namedUnit, unitExponent, unitProduct } from '../model/unit.js';
@@ -160,7 +160,8 @@ export function parseMetrologicalValue(text: string, options?: ParseOptions): Me
         prefix,
         uncertainty: uncertainty({
             magnitude,
-            coverageFactor:      stated.coverageFactor,
+            coverageFactor:      stated.coverageFactor !== undefined && compareDecimal(stated.coverageFactor, integer(1)) === 0
+                                     ? undefined : stated.coverageFactor,
             coverageProbability: stated.coverageProbability,
             distribution:        stated.distribution,
             degreesOfFreedom:    stated.degreesOfFreedom,

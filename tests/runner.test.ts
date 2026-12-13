@@ -45,6 +45,8 @@ describe('standalone conformance runner', () => {
         files.forEach((file, i) => writeFileSync(file, sources[i]!));
         const result = record(files);
         expect(result.protocolVersion).toBe(1);
+        expect(result.runtime).toBe(process.version);
+        expect(result.version).toMatch(/^\d+\.\d+\.\d+/);
         expect(result.inputSha256).toEqual(sources.map(text => createHash('sha256').update(text).digest('hex')));
         expect(result.results['values:five']).toMatchObject({ formatAscii: { text: '5 A' }, parse: { hex: 'D9ACDC820504' } });
         expect(result.results['values-invalid:bad']).toMatchObject({ decode: { status: 'rejected', phase: 'decode' } });

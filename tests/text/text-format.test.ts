@@ -18,7 +18,7 @@
 /**
  * The text format, as a second encoding of a reading.
  *
- * The claim under test is losslessness: text written by the renderer parses
+ * Except for explicit default k=1 (Section 2.5), the claim is losslessness: text written by the renderer parses
  * back to the same reading and therefore to the same canonical bytes. That is
  * what the JSON mapping rests on, so a case that fails here is a measurement
  * that would be corrupted by a trip through JSON.
@@ -528,4 +528,25 @@ describe('the pieces the format is assembled from', () => {
 
     });
 
+});
+
+describe('coverage factor defaults (Section 2.5)', () => {
+    it.each([
+        ['1', '01'], ['1.0', 'C482200A'], ['1.00', 'C482211864'],
+    ])('omits k=%s in text but preserves explicit wire data', (factor, hex) => {
+        const bytes = hexToBytes('D9ACDC84050500A2010102' + hex);
+        const reading = decodeMetrologicalValue(bytes);
+        expect(formatMetrologicalValue(reading)).toBe('(5 ±1) V');
+        expect(formatMetrologicalValue(reading, { ascii: true })).toBe('(5 +/-1) V');
+        expect(encodeMetrologicalValue(reading)).toEqual(bytes);
+        const parsed = parseMetrologicalValue('(5 ±1) V, k=' + factor);
+        expect(encodeMetrologicalValue(parsed)).toEqual(hexToBytes('D9ACDC8405050001'));
+    });
+
+    it('retains the other statements, validates duplicates and avoids rounding', () => {
+        const render = (tail: string) => formatMetrologicalValue(parseMetrologicalValue('(5 ±1) V, k=' + tail));
+        expect(render('1.00, dist=normal')).toBe('(5 ±1) V, dist=normal');
+        expect(render('1.00000000000000001')).toBe('(5 ±1) V, k=1.00000000000000001');
+        expect(() => render('1.00, k=2')).toThrow();
+    });
 });

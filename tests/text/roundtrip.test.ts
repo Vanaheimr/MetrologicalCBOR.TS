@@ -16,12 +16,8 @@
  */
 
 /**
- * The text format is lossless, over generated readings rather than chosen ones.
- *
- * One property carries the whole work package: for any reading, writing it as
- * text and reading it back produces the same canonical bytes. Where that fails
- * for even one reading, a measurement carried through JSON is corrupted, and
- * corrupted quietly.
+ * Text round trips preserve the reading after the default factor of one
+ * becomes implicit as required by Section 2.5.
  *
  * The text does not carry the *spelling* of a unit, only the unit, so the
  * comparison is against the canonical encoding — which is what a symbolic unit
@@ -103,15 +99,24 @@ const anyValue: fc.Arbitrary<MetrologicalValue> = fc.record({
 }).map(options => metrologicalValue(options));
 
 
+// The generator supplies integer factors. Section 2.5 makes an explicit
+// integer one indistinguishable from an omitted factor after a text trip.
+function afterText(value: MetrologicalValue): MetrologicalValue {
+    const u = value.uncertainty;
+    if (u?.coverageFactor?.kind !== 'int' || u.coverageFactor.value !== 1n)
+        return value;
+    return metrologicalValue({ ...value, uncertainty: uncertainty({ ...u, coverageFactor: undefined }) });
+}
+
 describe('text is a second encoding of a reading', () => {
 
-    it('reading it back produces the same bytes', () => {
+    it('reading it back produces the canonical text encoding', () => {
 
         fc.assert(
             fc.property(anyValue, value => {
                 const text = formatMetrologicalValue(value);
                 expect(bytesToHex(encodeMetrologicalValue(parseMetrologicalValue(text))))
-                    .toBe(bytesToHex(encodeMetrologicalValue(value)));
+                    .toBe(bytesToHex(encodeMetrologicalValue(afterText(value))));
             }),
             { numRuns: 100_000 },
         );
@@ -124,7 +129,7 @@ describe('text is a second encoding of a reading', () => {
             fc.property(anyValue, value => {
                 const text = formatMetrologicalValue(value, { ascii: true });
                 expect(bytesToHex(encodeMetrologicalValue(parseMetrologicalValue(text))))
-                    .toBe(bytesToHex(encodeMetrologicalValue(value)));
+                    .toBe(bytesToHex(encodeMetrologicalValue(afterText(value))));
             }),
             { numRuns: 50_000 },
         );
@@ -180,7 +185,7 @@ describe('arbitrary text as input', () => {
                 // Whatever was understood must survive being written back.
                 const text = formatMetrologicalValue(value);
                 expect(bytesToHex(encodeMetrologicalValue(parseMetrologicalValue(text))))
-                    .toBe(bytesToHex(encodeMetrologicalValue(value)));
+                    .toBe(bytesToHex(encodeMetrologicalValue(afterText(value))));
 
             }),
             { numRuns: 20_000 },

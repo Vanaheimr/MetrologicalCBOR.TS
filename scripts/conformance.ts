@@ -238,6 +238,7 @@ function runParseTexts(testCase: VectorCase, checks: Record<string, Check>): voi
 
 const operations: Record<string, (item: VectorCase, checks: Record<string, Check>) => void> = {
     'values': runValues,
+    'coverage-factors': runValues,
     'values-invalid': runValuesInvalid,
     'cbor-robustness': runCborRobustness,
     'default-encoding': runDefaultEncoding,
@@ -298,7 +299,7 @@ export function record(files: readonly string[], extension?: Extension) {
     }
     const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
     return { protocolVersion: PROTOCOL_VERSION, runner: 'typescript', implementation: 'MetrologicalCBOR.TS',
-             version: pkg.version, inputSha256, results };
+             version: pkg.version, runtime: process.version, inputSha256, results };
 }
 
 export function run(args: readonly string[], extension?: Extension): void {

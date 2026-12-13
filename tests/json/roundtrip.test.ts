@@ -42,7 +42,7 @@ import { assertStable, reproducibly } from '../support/stability.js';
 
 
 /** A reading, as the CBOR item a document would carry. */
-const anyReading: fc.Arbitrary<CborValue> = fc.record({
+const readingOptions = fc.record({
     value: fc.oneof(
         fc.bigInt({ min: -(10n ** 12n), max: 10n ** 12n }).map(v => integer(v)),
         fc.tuple(fc.bigInt({ min: -(10n ** 12n), max: 10n ** 12n }), fc.integer({ min: -12, max: -1 }))
@@ -59,11 +59,13 @@ const anyReading: fc.Arbitrary<CborValue> = fc.record({
     uncertainty: fc.option(
         fc.record({
             magnitude:      fc.bigInt({ min: 0n, max: 10n ** 9n }).map(v => integer(v)),
-            coverageFactor: fc.option(fc.integer({ min: 1, max: 6 }).map(k => integer(k)), { nil: undefined }),
+            // Byte-identical documents use the implicit default. Exercise explicit unity separately below.
+            coverageFactor: fc.option(fc.integer({ min: 2, max: 6 }).map(k => integer(k)), { nil: undefined }),
         }).map(options => uncertainty(options)),
         { nil: undefined },
     ),
-}).map(options => metrologicalValueToCbor(metrologicalValue(options)));
+});
+const anyReading = readingOptions.map(options => metrologicalValueToCbor(metrologicalValue(options)));
 
 
 /**
@@ -160,6 +162,20 @@ const platformCheck = (bytes: Uint8Array): string => {
 const AS_SPECIFIED = { readings: 'auto' } as const;
 
 describe('the profile round-trips', () => {
+
+    it('normalizes only explicit unity in a nested reading', () => {
+        fc.assert(fc.property(readingOptions, fc.integer({ min: 0, max: 12 }), (options, scale) => {
+            const magnitude = options.uncertainty?.magnitude ?? integer(1);
+            const document = (u: ReturnType<typeof uncertainty>) => encodeCbor({
+                type: 'array', items: [metrologicalValueToCbor(metrologicalValue({ ...options, uncertainty: u }))],
+            });
+            const coverageFactor = scale ? decimal(10n ** BigInt(scale), -scale) : integer(1);
+            const bytes = document(uncertainty({ magnitude, coverageFactor }));
+            assertStable(() => bytesToHex(jsonToMcbor(mcborToJson(bytes), AS_SPECIFIED)),
+                         bytesToHex(document(uncertainty({ magnitude }))),
+                         () => bytesToHex(bytes));
+        }), reproducibly(2000));
+    });
 
     it('a document comes back byte-identical', () => {
 

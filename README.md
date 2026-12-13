@@ -90,11 +90,12 @@ mcborToJson(meterReading);
 // }
 ```
 
-The measurement is one string — value, decimal scale, unit, prefix, magnitude,
-coverage factor, coverage probability and distribution, all of it — and
-everything else is ordinary JSON. `jsonToMcbor` reads it back, byte-identical
-for documents of readings, text, integers within the safe range, booleans,
-nulls, arrays and text-keyed maps.
+Each measurement becomes one string. The canonical text preserves the scale
+of the reading and the uncertainty magnitude. Section 2.5 omits a coverage
+factor equal to one, so `(5 ±1) V, k=1.00` becomes `(5 ±1) V`. A stated
+`k=2.00` retains its scale. Direct CBOR decoding and encoding preserve an
+explicit factor of one. A trip through text or JSON makes it implicit.
+Keep the original bytes when verifying signatures.
 
 What JSON cannot hold exactly is refused rather than rounded: an integer beyond
 2^53 is an error, not the nearest double. Byte strings, floats and dates
@@ -329,9 +330,9 @@ npm run conformance -- --profile all annex-result.json
 The mCBOR profile covers values and invalid values. The JSON profile covers
 documents and JSON-to-CBOR conversion. For explicitly pinned input files use
 `npm run conformance -- --protocol 1 result.json path/to/values.json`.
-The runner records observations, the package and protocol versions and
+The runner records observations, the package, Node.js and protocol versions and
 SHA-256 digests of the input files in order. The comparison project supplies
-additional suites, exchanges results with C# and evaluates conformance.
+additional suites, exchanges results with C# and Python and evaluates conformance.
 
 ### Performance and independent verification
 
