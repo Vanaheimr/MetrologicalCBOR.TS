@@ -380,6 +380,8 @@ npm publish
 
 ## Related
 
+- [MetrologicalCBOR.PY](https://github.com/Vanaheimr/MetrologicalCBOR.PY) implements the measurement and JSON profiles in Python.
+
 - IANA [CBOR tag 44252](https://www.iana.org/assignments/cbor-tags) assignment
 - The official [Metrological CBOR Specification](https://github.com/OpenChargingTechnology/Whitepapers/tree/master/MetrologicalCBOR) on GitHub.
 - [C# reference implementation](https://github.com/Vanaheimr/Styx/tree/master/Styx/Illias/CBOR) of the Metrological CBOR specification.
