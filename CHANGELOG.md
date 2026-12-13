@@ -11,85 +11,85 @@ was waiting on is done: IANA registered tag 44252 on 2026-08-19 — see
 
 ## [Unreleased]
 
-### Security
-
-- Updated TypeDoc's build-only minimatch dependency to 11.0.13 for
-  GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4. The nightly audit now
-  checks all moderate and higher findings without exceptions. The public
-  entry point and runtime dependencies are unchanged.
-
 ## [0.13.0] — pending release
 
-This minor release tightens input validation. Callers passing large JavaScript
-numbers should construct a `bigint` directly from the original decimal string
-to preserve all digits. Existing `bigint` inputs retain their precision.
+A minor, for two reasons. It refuses input the version before it accepted:
+JavaScript numbers that cannot be exact integers, and numbers of more than
+1,000 mantissa digits in JSON. And its canonical text changes: a coverage
+factor of one is no longer written. Callers passing large numbers should
+build a `bigint` from the original decimal string, which keeps every digit;
+`bigint` inputs are unaffected. The CBOR codec still keeps an explicit
+`k=1.00` byte for byte, so signed records verify as before.
 
 ### Added
 
-- In-process benchmarks for the codec, text grammar and JSON documents,
-  plus an optional differential test with the independent Python adapter.
-
-- A standalone development runner records mCBOR and JSON annex profiles
-  using conformance protocol v1, including ordered SHA-256 input digests.
+- **Benchmarks for the codec, the text grammar and JSON documents**
+  (`npm run benchmark`), plus an optional differential test against the
+  independent Python adapter (`npm run test:interop`).
+- **A standalone conformance runner** (`npm run conformance`) that records
+  the mCBOR and JSON annex profiles in conformance protocol v1, with the
+  package, Node.js and protocol versions and the SHA-256 digests of its
+  input files in order.
 
 ### Changed
 
-- Decimal and JSON parsers check mantissa sizes before bigint conversion.
-  JSON numbers are limited to 1,000 mantissa digits including zeros added
-  by positive exponents. Decoder limits must be non-negative safe integers.
+- **A coverage factor of one is left out of the text and of JSON**, as
+  metrological-text.md §2.5 asks ("`k` is written only when it is not 1").
+  `(5 ±1) V, k=1.00` now formats as `(5 ±1) V`, and parsing `k=1` yields a
+  value without a stated coverage factor; `k=2.00` keeps its scale.
+  Decoding and encoding CBOR still preserve an explicit factor of one, so a
+  trip through text or JSON is no longer byte-identical for such a record.
+  Keep the original bytes to verify a signature. Vanaheimr Styx formats the
+  same way.
+- **`integer()` and `decimal()` refuse JavaScript numbers that are not safe
+  integers** with `ERR_VALUE_INEXACT`. `integer(2 ** 53 + 1)` used to lose
+  its last digit silently. Pass larger values as `bigint`.
+- **Mantissa sizes are checked before any `bigint` is built**, in the
+  decimal, text and JSON parsers. A JSON number may have at most 1,000
+  mantissa digits, counting the zeros a positive exponent adds, and its
+  error message quotes the number, shortened in the middle when it is long.
+- **The default `maxBignumBytes` is 416** (from 128), so every 1,000-digit
+  mantissa round-trips: ceil(1000 · log₂10 / 8) = 416. Set it to 128 for
+  the previous limit.
+- **Decoder limits must be non-negative safe integers**, checked before any
+  byte is read; anything else throws a `RangeError`. A limit given as
+  `undefined` takes its default, and keys that are not limits are ignored.
 
-- `integer()` and `decimal()` reject unsafe or nonintegral JavaScript
-  number inputs with `ERR_VALUE_INEXACT`. Use `bigint` for larger integers.
-- The default CBOR bignum limit is now 416 bytes so all 1,000-digit
-  mantissas round-trip. Set `maxBignumBytes` to 128 for the previous limit.
+### Security
 
+- **TypeDoc's build-only `minimatch` is 11.0.13**, through an `overrides`
+  entry, for GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4. typedoc 0.28.20
+  still asks for `minimatch ^10` and calls `Minimatch.prototype.matchOne`,
+  which minimatch 11 no longer has, whenever it descends into a
+  subdirectory while expanding its entry points. Its entry point is now
+  `scripts/typedoc/index.ts`, which re-exports `src/index.ts` from a
+  directory without subdirectories, and a test keeps the two aligned. The
+  nightly audit is plain `npm audit --audit-level=moderate` again, without
+  exceptions, and reports nothing. Revisit the override when typedoc
+  accepts minimatch 11 (TypeStrong/typedoc#3150). The package has no
+  runtime dependencies, and its entry point is unchanged.
+- **`cross-spawn` 7.1.2 in the lock file** (from 7.0.6), for
+  GHSA-ghv9-86vm-4v8m (critical: command injection on Windows when spawning
+  batch files), and **eslint's own `minimatch` 11.0.12** (from 11.0.9), for
+  GHSA-3924-r96c-gp9w (low). Both come in only through eslint, inside the
+  ranges it already asks for.
+
+### Development
+
+- **The development dependencies are on their newest releases that fit:**
+  eslint 10.16.0, typescript-eslint 8.75.0, vitest and
+  `@vitest/coverage-v8` 5.1.2, fast-check 4.11.0, globals 17.15.0 and
+  `@types/node` 26.6.11; the examples take `@noble/curves` 2.5.0. TypeScript
+  stays on 6: typescript-eslint 8.75.0 accepts nothing newer.
 - **Dependabot opens pull requests for new releases** of the development
   tooling, the examples' `@noble/curves` and the GitHub Actions
   (`.github/dependabot.yml`). Ranges move only when a release lies outside
   them, and TypeScript 7 is held back for as long as typescript-eslint and
-  typedoc do not accept it. The package itself is unaffected; it has no
-  runtime dependency.
-- **The nightly audit step says why it is red, beside the step itself.**
-  GHSA-g3hv-75wg-m249 is fixed from `minimatch` 11.0.1, and `matchOne` — the
-  method typedoc 0.28.20 calls from `glob().shouldRecurse` — was public
-  through 10.2.6 and is only the private `#matchOne` from 11.0.0 on, in every
-  release up to 11.0.4. So no version both closes the advisory and keeps
-  `docs:api` running, and there is no lower 11.x to pin: this step is not
-  waiting on a release of minimatch but on typedoc, whose newest release is
-  still 0.28.20 and still asks for `minimatch ^10`. That reasoning now sits
-  in `.github/workflows/nightly.yml` next to the step that goes red, where
-  the next look at it starts rather than beginning again.
+  typedoc do not accept it.
 - **`tests/fuzz/text.test.ts` is text to Git again.** Its fuzz alphabet held
   a raw NUL byte, so Git took the file for binary, showed no diffs for it and
   left it out of the `.gitattributes` line-ending rule. The byte is now the
   escape `\0`; the alphabet is the same string as before.
-- **eslint 10.15.0 and typescript-eslint 8.73.0** (from 10.14.0 and 8.72.1),
-  with vitest and `@vitest/coverage-v8` 5.1.1 and fast-check 4.10.3. The two
-  linters now ask for `minimatch` 11 and leave GHSA-g3hv-75wg-m249 behind,
-  so the nightly audit is down from twelve findings to two, both through
-  typedoc, which is still 0.28.20 and still asks for `minimatch ^10`.
-- **`cross-spawn` 7.1.2 in the lock file** (from 7.0.6), for
-  GHSA-ghv9-86vm-4v8m (critical: command injection on Windows when spawning
-  batch files). It comes in only through eslint, whose `^7.0.6` already
-  admits the fix. With it, eslint 10.16.0, typescript-eslint 8.74.0, vitest
-  and `@vitest/coverage-v8` 5.1.2, fast-check 4.11.0, globals 17.15.0 and
-  `@types/node` 26.6.11. The audit is back to the two typedoc findings, now
-  for GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4 together.
-- **eslint's own `minimatch` 11.0.12 in the lock file** (from 11.0.9), for
-  GHSA-3924-r96c-gp9w (low: a proto key bypassing the cache-key weighting
-  of minimatch's shared matcher cache, fixed from 11.0.10), inside eslint's
-  `^11.0.5`. With it typescript-eslint 8.75.0 and the examples'
-  `@noble/curves` 2.5.0. The audit is still the two typedoc findings.
-- **The nightly audit accepts those two findings by name, and nothing
-  else** (`npm run check:audit`, `scripts/audit.ts`). It runs `npm audit`
-  and lets GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4 through on minimatch
-  only while typedoc is the one package pulling it in, with the reason and
-  TypeStrong/typedoc#3150 beside the entry. Any other advisory of moderate
-  severity or above, or the same two through any other package, still
-  turns the nightly red, and an accepted advisory that stops being reported
-  leaves a warning to delete its entry. Until now the step was red every
-  night for a cause known since November, and a new finding would have
-  arrived in a run that was red already.
 
 ## [0.12.0] — 2026-11-01
 
