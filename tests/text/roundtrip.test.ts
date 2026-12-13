@@ -24,6 +24,7 @@
  * encodes to anyway once it is not being preserved on purpose.
  */
 
+import { afterText }             from '../support/after-text.js';
 import fc                        from 'fast-check';
 import { describe, expect, it }  from 'vitest';
 
@@ -98,15 +99,6 @@ const anyValue: fc.Arbitrary<MetrologicalValue> = fc.record({
     uncertainty: anyUncertainty,
 }).map(options => metrologicalValue(options));
 
-
-// The generator supplies integer factors. Section 2.5 makes an explicit
-// integer one indistinguishable from an omitted factor after a text trip.
-function afterText(value: MetrologicalValue): MetrologicalValue {
-    const u = value.uncertainty;
-    if (u?.coverageFactor?.kind !== 'int' || u.coverageFactor.value !== 1n)
-        return value;
-    return metrologicalValue({ ...value, uncertainty: uncertainty({ ...u, coverageFactor: undefined }) });
-}
 
 describe('text is a second encoding of a reading', () => {
 

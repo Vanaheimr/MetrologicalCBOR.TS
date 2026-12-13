@@ -36,6 +36,7 @@ import { decodeMetrologicalValue, encodeMetrologicalValue } from '../../src/code
 import { formatMetrologicalValue, parseMetrologicalValue }  from '../../src/text/index.js';
 import { mcborToJson }           from '../../src/json/index.js';
 import { FUZZ_RUNS, acceptanceRate, mutated, mutatedReading } from './corpus.js';
+import { afterText }             from '../support/after-text.js';
 import { outcome }               from '../support/errors.js';
 
 
@@ -165,7 +166,7 @@ describe('the tag 44252 codec, against damaged readings', () => {
 
     });
 
-    it('carries every reading it accepts through text unchanged', () => {
+    it('carries every reading it accepts through canonical text', () => {
 
         // The cross-representation property: bytes to model to text to model to
         // bytes. Compared canonically, because text names a unit by its symbol
@@ -183,7 +184,7 @@ describe('the tag 44252 codec, against damaged readings', () => {
                 const reread   = parseMetrologicalValue(written);
 
                 expect(bytesToHex(encodeMetrologicalValue(reread)))
-                    .toBe(bytesToHex(encodeMetrologicalValue(result.value)));
+                    .toBe(bytesToHex(encodeMetrologicalValue(afterText(result.value))));
 
             }),
             { numRuns: FUZZ_RUNS },
@@ -191,7 +192,7 @@ describe('the tag 44252 codec, against damaged readings', () => {
 
     });
 
-    it('carries every reading it accepts through JSON unchanged', () => {
+    it('carries every reading it accepts through canonical JSON', () => {
 
         fc.assert(
             fc.property(mutatedReading(), bytes => {
@@ -205,7 +206,7 @@ describe('the tag 44252 codec, against damaged readings', () => {
 
                 expect(typeof json).toBe('string');
                 expect(bytesToHex(encodeMetrologicalValue(parseMetrologicalValue(json as string))))
-                    .toBe(bytesToHex(encodeMetrologicalValue(result.value)));
+                    .toBe(bytesToHex(encodeMetrologicalValue(afterText(result.value))));
 
             }),
             { numRuns: FUZZ_RUNS },

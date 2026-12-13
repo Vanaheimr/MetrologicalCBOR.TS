@@ -64,6 +64,8 @@ export const READING_SEEDS: readonly string[] = [
     'D9ACDC84050400C4822005',                  // (5 ±0.5) V, prefix written out
     'D9ACDC83C4822018326141 22'.replace(/\s/g, ''),   // 5.0 mA, unit as a symbol
     'D9ACDC82C482211903D582820F01820821',      // 9.81 m·s⁻²
+    'D9ACDC84C482211959D80500A201C482210C0201', // explicit k=1 from the nightly corpus
+    'D9ACDC84050500A2010102C482211864',         // explicit k=1.00
     'D9ACDC84C482211959D80500A201C482210C0202', // (230.00 ±0.12) V, k=2
     'D9ACDC83C48220182D82820501820982200228',  // V·Hz^-1/2, a rational power
 ];

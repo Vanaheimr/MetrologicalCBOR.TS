@@ -38,6 +38,7 @@ import { decodeMetrologicalValue, encodeMetrologicalValue } from '../../src/code
 import { parseMetrologicalValue } from '../../src/text/index.js';
 import { jsonToCbor, jsonToMcbor, mcborToJson } from '../../src/json/index.js';
 import type { JsonValue }        from '../../src/json/index.js';
+import { afterText }             from '../support/after-text.js';
 import { FUZZ_RUNS, mutated, mutatedReading } from './corpus.js';
 import { outcome }               from '../support/errors.js';
 
@@ -208,7 +209,7 @@ describe('CBOR into JSON', () => {
         // the tag itself, and what is left is then an ordinary CBOR item that
         // correctly becomes an ordinary JSON value — so the claim is
         // conditional on the bytes still *being* a reading. Where they are, the
-        // JSON is one string and that string reads back to the same reading.
+        // JSON is one string and that string reads back to the same reading with implicit unity.
         fc.assert(
             fc.property(mutatedReading(), bytes => {
 
@@ -221,7 +222,7 @@ describe('CBOR into JSON', () => {
 
                 expect(typeof json).toBe('string');
                 expect(bytesToHex(encodeMetrologicalValue(parseMetrologicalValue(json as string))))
-                    .toBe(bytesToHex(encodeMetrologicalValue(reading.value)));
+                    .toBe(bytesToHex(encodeMetrologicalValue(afterText(reading.value))));
 
             }),
             { numRuns: FUZZ_RUNS },
