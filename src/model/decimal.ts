@@ -77,16 +77,32 @@ export const MAX_MANTISSA_DIGITS = 1_000;
 // Construction
 // ---------------------------------------------------------------------------
 
+function exactInteger(value: bigint | number): bigint {
+
+    if (typeof value === 'bigint')
+        return value;
+
+    if (!Number.isSafeInteger(value))
+        throw new ValueError('ERR_VALUE_INEXACT',
+                             'Expected a safe integer. Pass larger mantissas as bigint.',
+                             { clause: '3.1' });
+
+    return BigInt(value);
+
+}
+
+
 /**
- * A reading written as a plain integer.
+ * A reading written as a plain integer. Pass values outside the safe integer
+ * range as bigint.
  *
  * Encoders should prefer this for integral readings (Section 3.1).
  */
 export function integer(value: bigint | number): IntegerNumber {
 
-    const exact = typeof value === 'bigint' ? value : BigInt(value);
+    const exact = exactInteger(value);
 
-    checkMantissa(exact);
+    checkMantissaDigits(magnitudeDigits(exact));
 
     return { kind: 'int', value: exact };
 
@@ -96,14 +112,15 @@ export function integer(value: bigint | number): IntegerNumber {
 /**
  * A reading written as a decimal fraction, `mantissa * 10^exponent`.
  *
- * @throws {ValueError} if the exponent or the mantissa is beyond the bounds
+ * @throws {ValueError} if a number mantissa is not a safe integer, or if
+ *         the exponent or the mantissa is beyond the bounds
  *         this implementation reconstructs.
  */
 export function decimal(mantissa: bigint | number, exponent: number): DecimalFraction {
 
-    const exact = typeof mantissa === 'bigint' ? mantissa : BigInt(mantissa);
+    const exact = exactInteger(mantissa);
 
-    checkMantissa(exact);
+    checkMantissaDigits(magnitudeDigits(exact));
 
     if (!Number.isInteger(exponent))
         throw new ValueError('ERR_VALUE_EXPONENT_RANGE',
@@ -120,9 +137,12 @@ export function decimal(mantissa: bigint | number, exponent: number): DecimalFra
 }
 
 
-function checkMantissa(mantissa: bigint): void {
+function magnitudeDigits(mantissa: bigint): number {
+    return (mantissa < 0n ? -mantissa : mantissa).toString().length;
+}
 
-    const digits = (mantissa < 0n ? -mantissa : mantissa).toString().length;
+/** Internal guard shared by constructors and the text parser before expansion. */
+export function checkMantissaDigits(digits: number): void {
 
     if (digits > MAX_MANTISSA_DIGITS)
         throw new ValueError('ERR_VALUE_MANTISSA_RANGE',
@@ -246,7 +266,8 @@ export function parseDecimal(text: string): DecimalNumber {
 
     const [, sign, whole = '', fraction, exponentText] = match;
 
-    const digits   = whole + (fraction ?? '');
+    const digits   = (whole + (fraction ?? '')).replace(/^0+/, '') || '0';
+    checkMantissaDigits(digits.length);
     const mantissa = BigInt(digits) * (sign === '-' ? -1n : 1n);
 
     const stated   = exponentText === undefined ? 0 : Number.parseInt(exponentText, 10);

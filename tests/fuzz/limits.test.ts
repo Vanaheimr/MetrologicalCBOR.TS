@@ -31,13 +31,58 @@
  * different statements and only the second one is a defence.
  */
 
-import { describe, expect, it }  from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_LIMITS }        from '../../src/cbor/limits.js';
 import { decodeHex }             from '../../src/cbor/index.js';
 import { decodeMetrologicalValue } from '../../src/codec/index.js';
 import { hexToBytes }            from '../../src/cbor/hex.js';
 import { codeOf }                from '../support/errors.js';
+import { parseDecimal }          from '../../src/model/decimal.js';
+import { parseMetrologicalValue } from '../../src/text/parse.js';
+import { jsonTextToMcbor, mcborToJsonText } from '../../src/json/text.js';
+
+describe('bounds before conversion', () => {
+
+    it('never sends an oversized decimal token to BigInt', () => {
+        const digits = '9'.repeat(1001);
+        const convert = vi.spyOn(globalThis, 'BigInt');
+        try {
+            expect(codeOf(() => parseDecimal(digits))).toBe('ERR_VALUE_MANTISSA_RANGE');
+            expect(codeOf(() => jsonTextToMcbor(digits))).toBe('ERR_JSON_PRECISION');
+            expect(codeOf(() => jsonTextToMcbor('1e' + digits))).toBe('ERR_JSON_PRECISION');
+            expect(convert).not.toHaveBeenCalled();
+        }
+        finally {
+            convert.mockRestore();
+        }
+    });
+
+    it.each(Object.keys(DEFAULT_LIMITS))('validates %s before reading any bytes', name => {
+        for (const value of [-1, 0.1, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1, undefined])
+            expect(() => decodeHex('00', { limits: { [name]: value } })).toThrow(RangeError);
+        expect(() => decodeHex('00', { limits: { [name]: 1 } })).not.toThrow();
+    });
+
+    it('counts significant digits, including trailing zeros, before expanding a reading', () => {
+        const zeros = '0'.repeat(100_000);
+        expect(parseDecimal('-' + zeros + '1.00')).toEqual({ kind: 'decimal', mantissa: -100n, exponent: -2 });
+        expect(codeOf(() => parseDecimal('1.' + zeros))).toBe('ERR_VALUE_MANTISSA_RANGE');
+        expect(codeOf(() => parseMetrologicalValue('-1e999 A'))).toBe('no throw');
+        expect(codeOf(() => parseMetrologicalValue('-1e1000 A'))).toBe('ERR_VALUE_MANTISSA_RANGE');
+        expect(codeOf(() => parseMetrologicalValue('0e10000 A'))).toBe('no throw');
+    });
+
+    it('bounds JSON integers, decimals and exponents without losing scale', () => {
+        const digits = '9'.repeat(100_000);
+        for (const token of [digits, '-0.' + digits, '1e' + digits, '1e-' + digits, '1e1000'])
+            expect(codeOf(() => jsonTextToMcbor(token))).toBe('ERR_JSON_PRECISION');
+        for (const token of ['-' + '9'.repeat(1000), '0.' + '0'.repeat(2000) + '10'])
+            expect(mcborToJsonText(jsonTextToMcbor(token))).toBe(token);
+        expect(mcborToJsonText(jsonTextToMcbor('1e' + '0'.repeat(5000) + '999'))).toBe('1' + '0'.repeat(999));
+        expect(mcborToJsonText(jsonTextToMcbor('0e65536'))).toBe('0');
+    });
+});
 
 
 /** How long an action took, in milliseconds. */
@@ -151,15 +196,14 @@ describe('each limit, against an input that just exceeds it', () => {
 
     it('bounds the size of a bignum mantissa', () => {
 
-        // 129 bytes of mantissa, against a limit of 128. A 1024-bit integer is
-        // already far past any reading an instrument reports.
-        const tooBig = 'C2' + '58' + '81' + 'FF'.repeat(129);
+        const tooBig = 'C25901A1' + 'FF'.repeat(417);
 
         expect(codeOf(() => decodeHex(tooBig))).toBe('ERR_CBOR_LIMIT_EXCEEDED');
         expect(milliseconds(() => decodeHex(tooBig))).toBeLessThan(BUDGET_MS);
 
-        // 128 is accepted, so again the limit is where it says it is.
-        expect(codeOf(() => decodeHex('C2' + '58' + '80' + 'FF'.repeat(128)))).toBe('no throw');
+        const atLimit = 'C25901A0' + 'FF'.repeat(416);
+        expect(codeOf(() => decodeHex(atLimit))).toBe('no throw');
+        expect(codeOf(() => decodeHex(atLimit, { limits: { maxBignumBytes: 128 } }))).toBe('ERR_CBOR_LIMIT_EXCEEDED');
 
     });
 
@@ -190,13 +234,12 @@ describe('what the reading itself bounds', () => {
 
     it('refuses a mantissa of more digits than it will reconstruct', () => {
 
-        // The limit is on digits rather than on bytes, because it is the
-        // decimal rendering that costs: MAX_MANTISSA_DIGITS is 1 000, and a
-        // 128-byte bignum is 309 digits, so this is reached through the model
-        // rather than through the wire.
-        const bignum = 'C2' + '58' + '80' + 'FF'.repeat(128);
+        // A 416-byte integer can still exceed the model's 1,000 digits.
+        const bignum = 'C25901A0' + 'FF'.repeat(416);
 
         expect(codeOf(() => decodeHex(bignum))).toBe('no throw');
+        expect(codeOf(() => decodeMetrologicalValue(hexToBytes('D9ACDC82' + bignum + '04'))))
+            .toBe('ERR_VALUE_MANTISSA_RANGE');
 
     });
 

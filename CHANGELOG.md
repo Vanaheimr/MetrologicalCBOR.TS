@@ -11,7 +11,30 @@ was waiting on is done: IANA registered tag 44252 on 2026-08-19 — see
 
 ## [Unreleased]
 
+## [0.13.0] — pending release
+
+This minor release tightens input validation. Callers passing large JavaScript
+numbers should construct a `bigint` directly from the original decimal string
+to preserve all digits. Existing `bigint` inputs retain their precision.
+
+### Added
+
+- In-process benchmarks for the codec, text grammar and JSON documents,
+  plus an optional differential test with the independent Python adapter.
+
+- A standalone development runner records mCBOR and JSON annex profiles
+  using conformance protocol v1, including ordered SHA-256 input digests.
+
 ### Changed
+
+- Decimal and JSON parsers check mantissa sizes before bigint conversion.
+  JSON numbers are limited to 1,000 mantissa digits including zeros added
+  by positive exponents. Decoder limits must be non-negative safe integers.
+
+- `integer()` and `decimal()` reject unsafe or nonintegral JavaScript
+  number inputs with `ERR_VALUE_INEXACT`. Use `bigint` for larger integers.
+- The default CBOR bignum limit is now 416 bytes so all 1,000-digit
+  mantissas round-trip. Set `maxBignumBytes` to 128 for the previous limit.
 
 - **Dependabot opens pull requests for new releases** of the development
   tooling, the examples' `@noble/curves` and the GitHub Actions

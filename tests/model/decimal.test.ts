@@ -37,6 +37,23 @@ import { codeOf }           from '../support/errors.js';
 
 
 
+describe('exact integer inputs', () => {
+
+    it.each([Number.MAX_SAFE_INTEGER + 1, Number.MIN_SAFE_INTEGER - 1,
+             Number('9007199254740993'), 1.5, NaN, Infinity, -Infinity])('refuses %s as a number', value => {
+        expect(codeOf(() => integer(value))).toBe('ERR_VALUE_INEXACT');
+        expect(codeOf(() => decimal(value, -2))).toBe('ERR_VALUE_INEXACT');
+    });
+
+    it.each([Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, 9007199254740993n, -9007199254740993n])(
+        'preserves %s exactly', value => {
+            expect(integer(value).value).toBe(BigInt(value));
+            expect(decimal(value, -2).mantissa).toBe(BigInt(value));
+        },
+    );
+
+});
+
 describe('formatting', () => {
 
     it.each([
