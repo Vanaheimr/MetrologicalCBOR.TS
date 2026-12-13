@@ -11,7 +11,7 @@ was waiting on is done: IANA registered tag 44252 on 2026-08-19 — see
 
 ## [Unreleased]
 
-## [0.13.0] — pending release
+## [0.13.0] — 2026-12-13
 
 A minor, for two reasons. It refuses input the version before it accepted:
 JavaScript numbers that cannot be exact integers, and numbers of more than
