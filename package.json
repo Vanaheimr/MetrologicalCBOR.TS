@@ -62,7 +62,7 @@
     "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\"",
     "generate:registry": "tsx scripts/generate-registry.ts",
     "check:registry": "tsx scripts/generate-registry.ts --check",
-    "check:audit": "tsx scripts/audit.ts",
+    "check:audit": "npm audit --audit-level=moderate",
     "fetch:spec": "tsx scripts/fetch-spec.ts",
     "typecheck": "tsc --noEmit",
     "typecheck:examples": "tsc --noEmit -p examples/tsconfig.json",
@@ -87,6 +87,11 @@
   "peerDependenciesMeta": {
     "typescript": {
       "optional": true
+    }
+  },
+  "overrides": {
+    "typedoc": {
+      "minimatch": "^11.0.13"
     }
   },
   "devDependencies": {

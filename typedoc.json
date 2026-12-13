@@ -1,8 +1,8 @@
 {
   "$schema": "https://typedoc.org/schema.json",
 
-  "entryPoints":        ["src/index.ts"],
-  "tsconfig":           "tsconfig.build.json",
+  "entryPoints":        ["scripts/typedoc/index.ts"],
+  "tsconfig":           "tsconfig.json",
   "out":                "docs/api",
 
   "name":               "Metrological CBOR",

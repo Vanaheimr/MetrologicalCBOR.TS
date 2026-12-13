@@ -11,6 +11,13 @@ was waiting on is done: IANA registered tag 44252 on 2026-08-19 — see
 
 ## [Unreleased]
 
+### Security
+
+- Updated TypeDoc's build-only minimatch dependency to 11.0.13 for
+  GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4. The nightly audit now
+  checks all moderate and higher findings without exceptions. The public
+  entry point and runtime dependencies are unchanged.
+
 ## [0.13.0] — pending release
 
 This minor release tightens input validation. Callers passing large JavaScript
