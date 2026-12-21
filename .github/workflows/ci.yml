@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         os:   [ubuntu-latest]
-        node: ['24', '26']
+        node: ['24.11.0', '24', '26']
         include:
           - os:   windows-latest
             node: '24'
