@@ -11,6 +11,16 @@ was waiting on is done: IANA registered tag 44252 on 2026-08-19 — see
 
 ## [Unreleased]
 
+## [0.14.0] — 2026-12-22
+
+A minor, because it needs Node.js 24.11.0 or newer and refuses input that
+0.13.0 accepted: unsafe integers in the JavaScript tree APIs, ambiguous
+private unit symbols, malformed unit factors and powers in text, and JSON
+output beyond a limit. That limit closes a denial of service in
+`mcborToJsonText`, so anyone converting CBOR they did not write should
+update. The encoding of a reading and its canonical text are unchanged, and
+signed records verify as before.
+
 ### Security
 
 - **The output of a JSON conversion is bounded.** A decimal fraction of six

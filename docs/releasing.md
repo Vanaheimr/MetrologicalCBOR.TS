@@ -232,6 +232,7 @@ longer theoretical. What it takes:
 | 0.11.1 | the millisecond of a tag 1 wrapping a float | npm, 2026-10-25 |
 | 0.12.0 | a tag 1 outside the years 0001 to 9999 is refused | npm, 2026-11-01 |
 | 0.13.0 | exact numeric inputs only; `k=1` is implicit in text and JSON | npm, 2026-12-13 |
+| 0.14.0 | the JSON output is bounded; Node.js 24.11.0 or newer | npm, 2026-12-22 |
 | 1.0.0 | not made; the IANA registration it waited on was recorded 2026-08-19 | — |
 
 Everything up to and including 0.9.1 was recorded in
