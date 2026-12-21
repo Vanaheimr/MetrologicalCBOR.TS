@@ -110,6 +110,15 @@ The adjusted decimal exponent must be between −65,536 and 65,536.
 The CBOR reader accepts up to 416 bytes per bignum by default. Custom
 decode limits must be non-negative safe integers.
 
+A few bytes of CBOR can denote a number with thousands of digits, so the
+output has a limit of its own. `maxOutputLength` bounds `mcborToJson` and
+`mcborToJsonText`, to 67,108,864 characters by default. A longer result is
+refused with `ERR_JSON_LIMIT_EXCEEDED`.
+
+```ts
+mcborToJsonText(untrusted, { maxOutputLength: 1_000_000 });
+```
+
 **Which strings are readings is the caller's decision, and there is no default
 guess.** `readings` defaults to `'none'`: a string stays a string. Turning a
 prose field into a measurement is the failure nothing downstream can notice —
