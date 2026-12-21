@@ -122,6 +122,7 @@ formatting and parsing are exact string arithmetic, and an ESLint rule bans
 | 7 | Decoders MUST reject unknown unit identifications rather than substituting a placeholder. | [registry/index.ts:109](../src/registry/index.ts#L109) | `codec/rejection.test.ts`; `registry/registry.test.ts` — `byId` throws, `tryById` returns `undefined` where the caller prefers that |
 | 7 | Indefinite arrays and maps respect depth and size limits. Every string chunk consumes one item. | [reader.ts](../src/cbor/reader.ts) | `json/diagnostics.test.ts` |
 | 7 | Decoders MUST bound the resources spent on reconstructing a value. | [limits.ts](../src/cbor/limits.ts) — `DecodeLimits`; [reader.ts:750](../src/cbor/reader.ts#L750) — `ERR_CBOR_LIMIT_EXCEEDED` | `fuzz/limits.test.ts` — every field of `DecodeLimits`, each with the input that just exceeds it and the one that just does not, and each timed |
+| 7 | The output of a JSON conversion is bounded separately: six bytes may denote a number with 65,536 decimal places. | [context.ts](../src/json/context.ts) — `OutputBudget`, `maxOutputLength`, 64 Mi characters by default; `ERR_JSON_LIMIT_EXCEEDED` | `json/output-limit.test.ts` |
 | 7 | The security considerations of RFC 8949 apply. | [reader.ts](../src/cbor/reader.ts) — no allocation on a claimed length before the bytes behind it are counted | `fuzz/limits.test.ts` — *a length that nothing backs*, nine bytes claiming 2^64−1 items |
 | — | Every input yields a value or a typed refusal, and never a third thing. | [errors.ts](../src/errors.ts) — one hierarchy, stable codes; [invariant.ts](../src/invariant.ts) — an `InvariantError` is deliberately *not* one of them | `fuzz/decoder.test.ts`, `fuzz/text.test.ts`, `fuzz/json.test.ts` — mutated golden vectors, random bytes, text from the grammar's own alphabet, and generated JSON |
 
@@ -359,6 +360,7 @@ library's point of view.
 | `ERR_JSON_UNSUPPORTED` | a data item with no JSON form under the chosen options: a byte string under `bytes: 'error'`, a float under `floats: 'error'`, an unhandled tag |
 | `ERR_JSON_KEY` | a map key a JSON object cannot name, or two keys that would become one name |
 | `ERR_JSON_PRECISION` | unsafe JavaScript integer on input or output, or JSON number outside the precision limits |
+| `ERR_JSON_LIMIT_EXCEEDED` | specification 7 — JSON output longer than `maxOutputLength` |
 | `ERR_REGISTRY_CONFLICT` | a duplicate private ID, an invalid symbol or alias, or a collision after NFC normalization or prefix resolution |
 
 An `InvariantError` is deliberately none of these: it is not an `McborError` at

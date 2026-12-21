@@ -29,6 +29,45 @@ export function strictReadings(options: ToJsonOptions): boolean {
     return options.strict ?? options.cbor?.strict ?? false;
 }
 
+/** Room for the hexadecimal form of the longest byte string the reader accepts by default, twice over. */
+const DEFAULT_MAX_OUTPUT_LENGTH = 64 * 1024 * 1024;
+
+/**
+ * Counts the output of one conversion (specification Section 7).
+ *
+ * The decoder limits bound the input, and the output is not proportional to
+ * it: a decimal fraction of six bytes may state 65,536 decimal places. Each
+ * piece is counted before it is joined to the rest, so a document that is
+ * refused has cost one piece more than the limit at most.
+ */
+export class OutputBudget {
+
+    readonly #limit: number;
+    #spent = 0;
+
+    constructor(options: ToJsonOptions) {
+        this.#limit = options.maxOutputLength ?? DEFAULT_MAX_OUTPUT_LENGTH;
+        if (!Number.isSafeInteger(this.#limit) || this.#limit < 0)
+            throw new RangeError('maxOutputLength must be a non-negative safe integer.');
+    }
+
+    /** Count characters that are written without passing through {@link take}. */
+    spend(characters: number): void {
+        this.#spent += characters;
+        if (this.#spent > this.#limit)
+            throw new McborError('ERR_JSON_LIMIT_EXCEEDED',
+                                 `The JSON output is longer than ${String(this.#limit)} characters.`,
+                                 { clause: '7' });
+    }
+
+    /** Count a piece of output and hand it back. */
+    take(text: string): string {
+        this.spend(text.length);
+        return text;
+    }
+
+}
+
 /** Preserve the decoder's actual map keys. A reading becomes one JSON string. */
 export function document(input: Uint8Array | CborValue, options: ToJsonOptions): CborValue {
     if (!(input instanceof Uint8Array)) return input;

@@ -34,7 +34,7 @@ import { McborError }                 from '../errors.js';
 import { METROLOGICAL_VALUE_TAG }     from '../tag.js';
 import type { UnitRegistry }          from '../registry/index.js';
 import type { Step } from '../cbor/location.js';
-import { document, memberName, outputFailure, strictReadings } from './context.js';
+import { OutputBudget, document, memberName, outputFailure, strictReadings } from './context.js';
 import type { DecodeOptions }         from '../cbor/reader.js';
 import type { CborValue }             from '../cbor/types.js';
 import { bytesToHex }                 from '../cbor/hex.js';
@@ -114,6 +114,17 @@ export interface ToJsonOptions {
     /** Override wire strictness and limits for byte inputs. Trees have no wire encoding to check. */
     readonly cbor?: DecodeOptions;
 
+    /**
+     * The longest output, in UTF-16 code units. Defaults to 67,108,864 (64 Mi).
+     *
+     * A few bytes of CBOR can denote a number with thousands of decimal
+     * places, so limits on the input do not bound the output. Exceeding this
+     * one is `ERR_JSON_LIMIT_EXCEEDED`. `mcborToJsonText` counts the whole
+     * JSON text, `mcborToJson` the strings and member names of the tree, except
+     * what `onUnknownTag` returned to it.
+     */
+    readonly maxOutputLength?: number;
+
 }
 
 
@@ -136,26 +147,27 @@ export interface ToJsonOptions {
 export function mcborToJson(input: Uint8Array | CborValue, options?: ToJsonOptions): JsonValue {
 
     const settings = options ?? {};
-    return convert(document(input, settings), [], settings);
+    const budget   = new OutputBudget(settings);
+    return convert(document(input, settings), [], settings, budget);
 
 }
 
 
-function convert(item: CborValue, path: JsonPath, options: ToJsonOptions, step?: Step): JsonValue {
+function convert(item: CborValue, path: JsonPath, options: ToJsonOptions, budget: OutputBudget, step?: Step): JsonValue {
     try {
-        return convertItem(item, path, options);
+        return convertItem(item, path, options, budget);
     } catch (error) {
         outputFailure(error, item, path, step);
     }
 }
 
 
-function convertItem(item: CborValue, path: JsonPath, options: ToJsonOptions): JsonValue {
+function convertItem(item: CborValue, path: JsonPath, options: ToJsonOptions, budget: OutputBudget): JsonValue {
 
     switch (item.type) {
 
         case 'text':
-            return item.value;
+            return budget.take(item.value);
 
         case 'bool':
             return item.value;
@@ -164,22 +176,22 @@ function convertItem(item: CborValue, path: JsonPath, options: ToJsonOptions): J
             return null;
 
         case 'int':
-            return convertInteger(item.value, path, options);
+            return convertInteger(item.value, path, options, budget);
 
         case 'float':
             return convertFloat(item.value, path, options);
 
         case 'bytes':
-            return convertBytes(item.value, path, options);
+            return budget.take(convertBytes(item.value, path, options));
 
         case 'array':
-            return item.items.map((each, index) => convert(each, [...path, index], options, index));
+            return item.items.map((each, index) => convert(each, [...path, index], options, budget, index));
 
         case 'map':
-            return convertMap(item.entries, path, options);
+            return convertMap(item.entries, path, options, budget);
 
         case 'tag':
-            return convertTag(item.tag, item.value, path, options);
+            return convertTag(item.tag, item.value, path, options, budget);
 
         case 'undefined':
             throw unsupported('The undefined value has no JSON counterpart.', path);
@@ -192,13 +204,13 @@ function convertItem(item: CborValue, path: JsonPath, options: ToJsonOptions): J
 }
 
 
-function convertInteger(value: bigint, path: JsonPath, options: ToJsonOptions): JsonValue {
+function convertInteger(value: bigint, path: JsonPath, options: ToJsonOptions, budget: OutputBudget): JsonValue {
 
     if (value <= MAX_SAFE && value >= MIN_SAFE)
         return Number(value);
 
     if (options.bigIntegers === 'string')
-        return value.toString();
+        return budget.take(value.toString());
 
     throw new McborError('ERR_JSON_PRECISION',
                          `The integer ${value.toString()} is outside the range JSON holds exactly${where(path)}. ` +
@@ -221,7 +233,7 @@ function convertFloat(value: number, path: JsonPath, options: ToJsonOptions): Js
 }
 
 
-function convertBytes(value: Uint8Array, path: JsonPath, options: ToJsonOptions): JsonValue {
+function convertBytes(value: Uint8Array, path: JsonPath, options: ToJsonOptions): string {
 
     switch (options.bytes ?? 'base64url') {
         case 'base64url': return toBase64Url(value);
@@ -234,7 +246,8 @@ function convertBytes(value: Uint8Array, path: JsonPath, options: ToJsonOptions)
 
 function convertMap(entries: readonly (readonly [CborValue, CborValue])[],
                     path:    JsonPath,
-                    options: ToJsonOptions): JsonValue
+                    options: ToJsonOptions,
+                    budget:  OutputBudget): JsonValue
 {
 
     const out: Record<string, JsonValue> = {};
@@ -242,6 +255,7 @@ function convertMap(entries: readonly (readonly [CborValue, CborValue])[],
     for (const [key, value] of entries) {
 
         const name = memberName(key, path, options, candidate => Object.hasOwn(out, candidate));
+        budget.spend(name.length);
 
         // Defined rather than assigned, because assignment does not mean what
         // it appears to for two names. `out.__proto__ = x` sets the prototype
@@ -251,7 +265,7 @@ function convertMap(entries: readonly (readonly [CborValue, CborValue])[],
         // all while answering to the ones it was given. `JSON.parse` defines
         // the property, and this now agrees with it.
         Object.defineProperty(out, name, {
-            value:        convert(value, [...path, name], options, key),
+            value:        convert(value, [...path, name], options, budget, key),
             writable:     true,
             enumerable:   true,
             configurable: true,
@@ -267,7 +281,8 @@ function convertMap(entries: readonly (readonly [CborValue, CborValue])[],
 function convertTag(tag:     bigint,
                     value:   CborValue,
                     path:    JsonPath,
-                    options: ToJsonOptions): JsonValue
+                    options: ToJsonOptions,
+                    budget:  OutputBudget): JsonValue
 {
 
     // The one tag this library is about.
@@ -278,17 +293,17 @@ function convertTag(tag:     bigint,
             ...(options.registry === undefined ? {} : { registry: options.registry }),
         });
 
-        return formatMetrologicalValue(reading, {
+        return budget.take(formatMetrologicalValue(reading, {
             ...options.text,
             ...(options.registry === undefined ? {} : { registry: options.registry }),
-        });
+        }));
 
     }
 
     // A date is a string in JSON anyway, so it passes through as what it wraps.
     if ((tag === TAG_DATE_TIME || tag === TAG_EPOCH_TIME) &&
         (value.type === 'text' || value.type === 'int' || value.type === 'float'))
-        return convert(value, path, options, tag);
+        return convert(value, path, options, budget, tag);
 
     if (options.onUnknownTag !== undefined)
         return options.onUnknownTag(tag, value, path);

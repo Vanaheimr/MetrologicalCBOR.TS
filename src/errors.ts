@@ -110,6 +110,9 @@ export type McborErrorCode =
     /** An unsafe JavaScript integer or a JSON number beyond the configured precision limits. */
     | 'ERR_JSON_PRECISION'
 
+    /** The JSON output would be longer than the configured limit. Specification Section 7. */
+    | 'ERR_JSON_LIMIT_EXCEEDED'
+
     /** A JSON value with no CBOR counterpart. */
     | 'ERR_JSON_TYPE'
 

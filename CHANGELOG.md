@@ -11,6 +11,17 @@ was waiting on is done: IANA registered tag 44252 on 2026-08-19 — see
 
 ## [Unreleased]
 
+### Security
+
+- **The output of a JSON conversion is bounded.** A decimal fraction of six
+  bytes may denote a number with 65,536 digits, and the decoder limits do not
+  see that: up to 0.13.0, 54 kB of CBOR ended `mcborToJsonText` in an untyped
+  `RangeError` at the longest string V8 can hold, and 2.4 kB of positive
+  exponents kept it busy for seconds. `maxOutputLength` now limits
+  `mcborToJsonText` and `mcborToJson`, to 64 Mi characters by default, and
+  exceeding it is `ERR_JSON_LIMIT_EXCEEDED`. Integers stated with a positive
+  exponent are written without computing the power.
+
 ### Added
 
 - Pinned the four specification documents and four vector suites in

@@ -39,7 +39,7 @@ import { McborError }                 from '../errors.js';
 import { MAX_MANTISSA_DIGITS }        from '../model/decimal.js';
 import { METROLOGICAL_VALUE_TAG }     from '../tag.js';
 import type { Step } from '../cbor/location.js';
-import { document, encodeDocument, inputFailure, memberName, outputFailure, strictReadings } from './context.js';
+import { OutputBudget, document, encodeDocument, inputFailure, memberName, outputFailure, strictReadings } from './context.js';
 import type { CborEntry, CborValue }  from '../cbor/types.js';
 import { bytesToHex }                 from '../cbor/hex.js';
 import { metrologicalValueFromCbor }  from '../codec/decode.js';
@@ -104,21 +104,22 @@ function quotedNumber(written: string): string {
 export function mcborToJsonText(input: Uint8Array | CborValue, options?: ToJsonOptions): string {
 
     const settings = options ?? {};
-    return write(document(input, settings), [], settings);
+    const budget   = new OutputBudget(settings);
+    return write(document(input, settings), [], settings, budget);
 
 }
 
 
-function write(item: CborValue, path: JsonPath, options: ToJsonOptions, step?: Step): string {
+function write(item: CborValue, path: JsonPath, options: ToJsonOptions, budget: OutputBudget, step?: Step): string {
     try {
-        return writeItem(item, path, options);
+        return writeItem(item, path, options, budget);
     } catch (error) {
         outputFailure(error, item, path, step);
     }
 }
 
 
-function writeItem(item: CborValue, path: JsonPath, options: ToJsonOptions): string {
+function writeItem(item: CborValue, path: JsonPath, options: ToJsonOptions, budget: OutputBudget): string {
 
     if (path.length > MAX_DEPTH)
         throw unsupported(`The document is nested deeper than the allowed ${String(MAX_DEPTH)} levels.`, path);
@@ -126,31 +127,34 @@ function writeItem(item: CborValue, path: JsonPath, options: ToJsonOptions): str
     switch (item.type) {
 
         case 'text':
-            return JSON.stringify(item.value);
+            return budget.take(JSON.stringify(item.value));
 
         case 'bool':
-            return item.value ? 'true' : 'false';
+            return budget.take(item.value ? 'true' : 'false');
 
         case 'null':
-            return 'null';
+            return budget.take('null');
 
         case 'int':
-            return item.value.toString();
+            return budget.take(item.value.toString());
 
         case 'float':
-            return floatText(item.value, path, options);
+            return budget.take(floatText(item.value, path, options));
 
         case 'bytes':
-            return JSON.stringify(bytesText(item.value, path, options));
+            return budget.take(JSON.stringify(bytesText(item.value, path, options)));
 
         case 'array':
-            return `[${item.items.map((each, index) => write(each, [...path, index], options, index)).join(',')}]`;
+            budget.spend(punctuation(item.items.length));
+            return `[${item.items.map((each, index) => write(each, [...path, index], options, budget, index)).join(',')}]`;
 
         case 'map':
-            return writeMap(item.entries, path, options);
+            return writeMap(item.entries, path, options, budget);
 
         case 'tag':
-            return writeTag(item.tag, item.value, path, options);
+            return item.tag === TAG_SELF_DESCRIBED
+                       ? write(item.value, path, options, budget, item.tag)
+                       : budget.take(tagText(item.tag, item.value, path, options));
 
         case 'undefined':
             throw unsupported('The undefined value has no JSON counterpart.', path);
@@ -160,6 +164,12 @@ function writeItem(item: CborValue, path: JsonPath, options: ToJsonOptions): str
 
     }
 
+}
+
+
+/** The brackets of a container and the commas between its members. */
+function punctuation(members: number): number {
+    return 2 + Math.max(members - 1, 0);
 }
 
 
@@ -193,7 +203,9 @@ function bytesText(value: Uint8Array, path: JsonPath, options: ToJsonOptions): s
 }
 
 
-function writeMap(entries: readonly CborEntry[], path: JsonPath, options: ToJsonOptions): string {
+function writeMap(entries: readonly CborEntry[], path: JsonPath, options: ToJsonOptions, budget: OutputBudget): string {
+
+    budget.spend(punctuation(entries.length));
 
     const names = new Set<string>();
     const parts: string[] = [];
@@ -202,7 +214,9 @@ function writeMap(entries: readonly CborEntry[], path: JsonPath, options: ToJson
 
         const name = memberName(key, path, options, candidate => names.has(candidate));
         names.add(name);
-        parts.push(`${JSON.stringify(name)}:${write(value, [...path, name], options, key)}`);
+
+        const label = budget.take(`${JSON.stringify(name)}:`);
+        parts.push(label + write(value, [...path, name], options, budget, key));
 
     }
 
@@ -211,7 +225,8 @@ function writeMap(entries: readonly CborEntry[], path: JsonPath, options: ToJson
 }
 
 
-function writeTag(tag: bigint, value: CborValue, path: JsonPath, options: ToJsonOptions): string {
+/** A tagged item that becomes one JSON value. Self-described CBOR is transparent and handled before. */
+function tagText(tag: bigint, value: CborValue, path: JsonPath, options: ToJsonOptions): string {
 
     // The one tag this library is about: one string in the text format.
     if (tag === BigInt(METROLOGICAL_VALUE_TAG)) {
@@ -255,10 +270,6 @@ function writeTag(tag: bigint, value: CborValue, path: JsonPath, options: ToJson
         value.type === 'text')
         return JSON.stringify(value.value);
 
-    // Self-described CBOR is transparent.
-    if (tag === TAG_SELF_DESCRIBED)
-        return write(value, path, options, tag);
-
     if (options.onUnknownTag !== undefined)
         return JSON.stringify(options.onUnknownTag(tag, value, path));
 
@@ -281,8 +292,10 @@ function decimalFractionText(value: CborValue, path: JsonPath): string {
     if (exponent > MAX_DECIMAL_EXPONENT || exponent < -MAX_DECIMAL_EXPONENT)
         throw unsupported(`A decimal exponent of ${exponent.toString()} is beyond what this profile reconstructs.`, path);
 
+    // Appended rather than multiplied out: converting a bigint of 65,536
+    // digits to text costs milliseconds, and six bytes are enough to ask for it.
     if (exponent >= 0n)
-        return (mantissa * 10n ** exponent).toString();
+        return mantissa === 0n ? '0' : mantissa.toString() + '0'.repeat(Number(exponent));
 
     const negative = mantissa < 0n;
     const digits   = (negative ? -mantissa : mantissa).toString().padStart(Number(-exponent) + 1, '0');
