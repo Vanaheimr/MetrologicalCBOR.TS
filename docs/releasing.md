@@ -228,6 +228,10 @@ longer theoretical. What it takes:
 | 0.9.0 | hardening, fuzzing and the conformance matrix — the API freeze (WP7) | the repository |
 | 0.9.1 | documentation, examples and the release machinery (WP8) | tagged three times, published never |
 | 0.10.0 | the specification's conformance decisions | **npm, 2026-08-21** — the first |
+| 0.11.0 | reading detection defaults to `'none'` | npm, 2026-08-22 |
+| 0.11.1 | the millisecond of a tag 1 wrapping a float | npm, 2026-10-25 |
+| 0.12.0 | a tag 1 outside the years 0001 to 9999 is refused | npm, 2026-11-01 |
+| 0.13.0 | exact numeric inputs only; `k=1` is implicit in text and JSON | npm, 2026-12-13 |
 | 1.0.0 | not made; the IANA registration it waited on was recorded 2026-08-19 | — |
 
 Everything up to and including 0.9.1 was recorded in

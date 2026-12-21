@@ -12,8 +12,8 @@ npm ci
 npm run verify
 ```
 
-`verify` runs the registry check, the type checker, the linter, the tests and
-the build — the same sequence as CI. Run it before opening a pull request.
+`verify` runs the registry check, the type checker, the linter, the build, the
+tests and the API documentation — the same sequence as CI. Run it before opening a pull request.
 
 ### Reproduce a specification run
 

@@ -59,8 +59,10 @@ of a rational power must be safe integers (absolute value at most
 
 ## 2. What the canonical output looks like
 
-The renderer emits one spelling; the parser accepts several. These are the ten
-readings of specification Section 5, written by this library:
+The renderer emits one spelling; the parser accepts several. These are the
+readings of specification Section 5, written by this library. The section has
+ten encodings and nine texts, because `5.0 mA` appears there with a numeric
+and with a symbolic unit:
 
 | Reading | Canonical text | ASCII text |
 |---|---|---|
@@ -78,7 +80,7 @@ readings of specification Section 5, written by this library:
 
 The decimal scale is part of the datum — `1.10 kWh` states a resolution that
 `1.1 kWh` does not — so the text has to distinguish every number the wire
-distinguishes. Three forms do it:
+distinguishes. Two forms do it:
 
 | On the wire | Written | Why |
 |---|---|---|

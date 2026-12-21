@@ -9,7 +9,7 @@
  *
  *     npx tsx examples/01-a-reading.ts
  *
- * The point of the format in nine bytes: a number, a unit, and the resolution
+ * The point of the format in eleven bytes: a number, a unit, and the resolution
  * the instrument actually reported.
  */
 
@@ -22,7 +22,7 @@ import {
 
 // --- Reading one ------------------------------------------------------------
 
-// 44252([4([-1, 50]), 4, -3]) — nine bytes.
+// 44252([4([-1, 50]), 4, -3]) — eleven bytes.
 const wire    = hexToBytes('D9ACDC83C4822018320422');
 const reading = decodeMetrologicalValue(wire);
 

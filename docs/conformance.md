@@ -312,11 +312,11 @@ Covered by the sections above.
 | `ERR_UNIT_ID_NOT_PRIVATE_USE` | 4 — a private-use registration outside 32768..65535 |
 | `ERR_UNIT_EXPONENT_ZERO` | 3.2 — a numerator of zero |
 | `ERR_UNIT_EXPONENT_DENOMINATOR` | 3.2 — a denominator that is not positive, or a part that is not a small integer |
-| `ERR_UNIT_EXPONENT_NOT_REDUCED` | 3.2, 6 — a rational not in lowest terms (strict mode; see Section 9) |
+| `ERR_UNIT_EXPONENT_NOT_REDUCED` | 3.2, 6 — a rational not in lowest terms (strict mode; see Section 10) |
 | `ERR_UNIT_PRODUCT_EMPTY` | 3.2 — a product of powers with no factors, which the CDDL `[+ unit-factor]` excludes |
-| `ERR_UNIT_SINGLE_AS_PRODUCT` | 3.2, 6 — a single named unit as a one-element product (strict mode; see Section 9) |
+| `ERR_UNIT_SINGLE_AS_PRODUCT` | 3.2, 6 — a single named unit as a one-element product (strict mode; see Section 10) |
 | `ERR_PREFIX_INVALID` | 3.3 — not one of the 25 canonical exponents |
-| `ERR_PREFIX_REDUNDANT` | 3.3, 6 — a prefix of 0 with nothing after it (strict mode; see Section 9) |
+| `ERR_PREFIX_REDUNDANT` | 3.3, 6 — a prefix of 0 with nothing after it (strict mode; see Section 10) |
 | `ERR_UNCERTAINTY_NEGATIVE` | 3.4 |
 | `ERR_UNCERTAINTY_NO_MAGNITUDE` | 3.4 — key 1 is required |
 | `ERR_UNCERTAINTY_COVERAGE_FACTOR` | 3.4 — a coverage factor that is not positive |
@@ -324,7 +324,7 @@ Covered by the sections above.
 | `ERR_UNCERTAINTY_DISTRIBUTION` | 3.4 — unknown, or the "not stated" 0 written out |
 | `ERR_UNCERTAINTY_DEGREES_OF_FREEDOM` | 3.4 — not positive |
 | `ERR_UNCERTAINTY_UNKNOWN_KEY` | 3.4 — a key this version does not define, rejected rather than ignored |
-| `ERR_UNCERTAINTY_REDUNDANT_MAP` | 3.4, 6 — a map stating only a magnitude (strict mode; see Section 9) |
+| `ERR_UNCERTAINTY_REDUNDANT_MAP` | 3.4, 6 — a map stating only a magnitude (strict mode; see Section 10) |
 
 ### From RFC 8949
 
@@ -370,4 +370,4 @@ all, because it says the library is wrong rather than the input. See
 
 ---
 
-*Version 0.9.0, 2026-08-18. Kept in step with the code by `tests/conformance.test.ts`.*
+*Kept in step with the code by `tests/conformance.test.ts` and `npm run check:consistency`.*

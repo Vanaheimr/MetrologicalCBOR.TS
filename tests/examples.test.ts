@@ -48,7 +48,7 @@ describe('01 — a reading', () => {
 
     const output = run('01-a-reading.ts');
 
-    it('reads the nine bytes back as 5.0 mA, scale and all', () => {
+    it('reads the eleven bytes back as 5.0 mA, scale and all', () => {
         expect(output).toContain('5.0 mA');
         expect(output).toContain('scale kept        true');
         expect(output).toContain('bytes reproduced  true');

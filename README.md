@@ -47,7 +47,7 @@ import { decodeMetrologicalValue, encodeMetrologicalValue,
          metrologicalValue, decimal, unitById, Units, SIPrefix,
          bytesToHex, hexToBytes } from '@vanaheimr/metrological-cbor';
 
-// 5.0 mA — nine bytes on the wire
+// 5.0 mA — eleven bytes on the wire
 const reading = decodeMetrologicalValue(hexToBytes('D9ACDC83C4822018320422'));
 
 reading.formatValue();     // '5.0'  — the trailing zero is the resolution
@@ -164,15 +164,17 @@ parseMetrologicalValue('9.81 m·s⁻²');        // and 'm*s^-2'
 ```
 
 This is a second encoding rather than a pretty-printing: what is written reads
-back to the same bytes, which is what will let a whole document travel through
-JSON with every measurement intact. The grammar is
+back as the same measurement, which is what lets a whole document travel
+through JSON. The bytes are the canonical encoding, so a unit written as a
+symbol comes back as its identification and an explicit `k=1` becomes
+implicit. The grammar is
 [docs/text-format.md](https://github.com/Vanaheimr/MetrologicalCBOR.TS/blob/master/docs/text-format.md).
 
 Two of its rules exist because a generated reading found them missing. A prefix
 is folded into a symbol only where the result reads back as the same unit —
-a centi-day would fold into `cd`, which is the candela — and a superscript is
-only written where symbol and exponent do not together spell some other symbol:
-the metre cubed is `m^3`, because `m³` is the registered cubic metre.
+a centi-day would fold into `cd`, which is the candela — and a power is always
+written with a caret: the metre cubed is `m^3`, because `m³` is the registered
+cubic metre.
 
 ## What else works today
 

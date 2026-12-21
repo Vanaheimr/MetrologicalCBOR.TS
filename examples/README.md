@@ -14,7 +14,7 @@ saying what it says here.
 
 | | |
 |---|---|
-| [01-a-reading.ts](01-a-reading.ts) | A reading on the wire and back, in nine bytes. What the decimal scale is for, why the same reading always produces the same bytes, and what is refused |
+| [01-a-reading.ts](01-a-reading.ts) | A reading on the wire and back, in eleven bytes. What the decimal scale is for, why the same reading always produces the same bytes, and what is refused |
 | [02-a-document-through-json.ts](02-a-document-through-json.ts) | The worked example's meter payload as a plain JSON object, and back. The integer JSON cannot hold, and the three ways to decide which strings are readings |
 | [03-an-uncertainty.ts](03-an-uncertainty.ts) | A calibration certificate as it was issued. Why `U = 0.12 V, k = 2` is not stored as `u = 0.06 V`, and why "not stated" is not "zero" |
 | [04-a-foreign-document.ts](04-a-foreign-document.ts) | Finding every reading in a 713-byte signed record this library did not write, including the ones inside signed payloads, without disturbing a byte |

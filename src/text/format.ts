@@ -95,7 +95,7 @@ export function formatMetrologicalValue(value: MetrologicalValue, options?: Form
     // A metrological text always states its unit — a dimensionless reading
     // states the unit "1", which is what keeps a bare number from being a
     // reading at all.
-    out += ` ${formatUnit(value.unit, prefix, ascii, registry)}`;
+    out += ` ${formatUnit(value.unit, prefix, ascii)}`;
 
     if (value.uncertainty !== undefined)
         out += formatExtensions(value.uncertainty, ascii);
@@ -161,7 +161,7 @@ export function canFoldPrefix(unit:     UnitRef,
 }
 
 
-function formatUnit(unit: UnitRef, prefix: number, ascii: boolean, registry: UnitRegistry): string {
+function formatUnit(unit: UnitRef, prefix: number, ascii: boolean): string {
 
     if (unit.kind === 'named')
         return prefixSymbol(prefix) + unit.unit.symbol;
@@ -169,8 +169,7 @@ function formatUnit(unit: UnitRef, prefix: number, ascii: boolean, registry: Uni
     return unit.factors
                .map((each, index) =>
                    formatFactor(each.unit, each.exponent,
-                                index === 0 ? prefix : SIPrefix.None,
-                                ascii, registry))
+                                index === 0 ? prefix : SIPrefix.None))
                .join(ascii ? '*' : MIDDLE_DOT);
 
 }
@@ -180,23 +179,21 @@ function formatUnit(unit: UnitRef, prefix: number, ascii: boolean, registry: Uni
  * One factor of a product: its symbol, its prefix where it has one, and its
  * power.
  *
- * The power is written in superscript where that is unambiguous and with a
- * caret where it is not. Two things make it ambiguous, and both are checked
- * rather than assumed:
+ * The power is always written with a caret, the canonical spelling
+ * (metrological-text §2.1). Superscripts are accepted on input and never
+ * written, because they are ambiguous in two ways:
  *
- * - the symbol already ends in a superscript, so a second one would run into
- *   it — the cubic metre to the power -1 would read as `m` followed by the
- *   superscripts `3` and `-1`, which is no exponent at all;
- * - symbol and superscript together spell a registered symbol, so `m` to the
- *   third power would read back as the cubic metre.
+ * - after a symbol that ends in a superscript — the cubic metre to the power
+ *   -1 would read as `m` followed by the superscripts `3` and `-1`, which is
+ *   no exponent at all;
+ * - where symbol and superscript together spell a registered symbol, so `m`
+ *   to the third power would read back as the cubic metre.
  *
- * The caret can appear in no unit symbol, so it is always a way out.
+ * The caret can appear in no unit symbol.
  */
 function formatFactor(unit:     NamedUnit,
                       exponent: UnitExponent,
-                      prefix:   number,
-                      ascii:    boolean,
-                      registry: UnitRegistry): string {
+                      prefix:   number): string {
 
     const head = prefixSymbol(prefix) + unit.unit.symbol;
 
@@ -206,10 +203,6 @@ function formatFactor(unit:     NamedUnit,
     // The first power is what a factor without a stated one carries.
     if (exponent.value === 1)
         return head;
-
-    // The caret form is the canonical spelling (metrological-text §2.1);
-    // superscripts are accepted on input but never written.
-    void registry;
 
     return `${head}^${String(exponent.value)}`;
 
