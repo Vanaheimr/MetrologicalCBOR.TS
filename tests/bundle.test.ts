@@ -195,6 +195,31 @@ describe.runIf(built)('the bundle, with no Node global in sight', () => {
 
     });
 
+    it('keeps the private marks a bundler could mistake for unused objects', () => {
+
+        // `new Stamp(target)` marks the target. With its result ignored,
+        // esbuild took the statement for one without an effect and left it
+        // out, which nothing running from `src/` can see.
+        const decimal = library['decimal'] as (mantissa: number, exponent: number) => unknown;
+        const reading = library['metrologicalValue'] as (options: unknown) => { value: unknown };
+        const unit    = (library['unitById'] as (id: number) => unknown)(4);
+        const value   = decimal(50, -1);
+
+        // A marked number is shared; an unmarked one is copied.
+        expect(reading({ value, unit }).value).toBe(value);
+
+        // A tree remembers where in the input its items stood.
+        const tree = (library['decodeHex'] as (hex: string) => unknown)('D9ACDC82051A00011170');
+        try {
+            (library['metrologicalValueFromCbor'] as (item: unknown) => unknown)(tree);
+            expect.unreachable('the unit 70000 must be refused');
+        }
+        catch (error) {
+            expect(error).toMatchObject({ code: 'ERR_UNIT_ID_OUT_OF_RANGE', offset: 5 });
+        }
+
+    });
+
     it('holds a mantissa no double could, which is the whole point', () => {
 
         const parse  = library['parseMetrologicalValue'] as (text: string) => { formatValue(): string };

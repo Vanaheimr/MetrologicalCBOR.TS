@@ -55,6 +55,9 @@ was waiting on is done: IANA registered tag 44252 on 2026-08-19 — see
 
 ### Changed
 
+- Reading CBOR and text takes about half as long again as in 0.13.0, a few
+  microseconds per measurement: decoded items remember their byte offset for
+  error reports, and model values are frozen.
 - Raised the minimum Node.js version to 24.11.0, dropping support for Node.js
   20 and 22. CI tests Node.js 24 and 26.
 - Migrated property and fuzz tests to fast-check 5.0.1. Updated ESLint,

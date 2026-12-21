@@ -15,19 +15,27 @@
  * limitations under the License.
  */
 
+import { Stamp } from '../stamp.js';
+
 // Public model types are structural. A caller can pass a frozen record with
 // mutable children, so Object.isFrozen alone cannot establish ownership.
-// Only reuse records built here from immutable components. Weak references
-// let a reading and its components be reclaimed together.
-const snapshots = new WeakSet<object>();
+// Only reuse records built here from immutable components.
+class Snapshot extends Stamp {
+
+    readonly #owned: undefined;
+
+    static has(record: object): boolean {
+        return #owned in record;
+    }
+
+}
 
 /** Freeze a newly constructed record whose children are already immutable. */
 export function freezeModel<const T extends object>(record: T): Readonly<T> {
-    snapshots.add(record);
-    return Object.freeze(record);
+    return Object.freeze(new Snapshot(record) as object as T);
 }
 
 /** Whether a model factory has already taken a snapshot of this record. */
 export function isSnapshot(record: object): boolean {
-    return snapshots.has(record);
+    return Snapshot.has(record);
 }

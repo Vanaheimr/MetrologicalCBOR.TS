@@ -16,16 +16,29 @@
  */
 
 import { McborError } from '../errors.js';
+import { Stamp } from '../stamp.js';
 import type { CborValue } from './types.js';
 import type { CborPathSegment } from './walk.js';
 
 // Keep locations off the public value model and do not retain the input buffer.
-const offsets = new WeakMap<CborValue, number>();
+class Located extends Stamp {
+
+    readonly #offset: number;
+
+    constructor(item: CborValue, offset: number) {
+        super(item);
+        this.#offset = offset;
+    }
+
+    static offsetOf(item: CborValue): number | undefined {
+        return #offset in item ? item.#offset : undefined;
+    }
+
+}
 
 /** Remember the first byte of a decoded item, including non-canonical inputs. */
 export function located(item: CborValue, start: number): CborValue {
-    offsets.set(item, start);
-    return item;
+    return new Located(item, start) as object as CborValue;
 }
 
 /** An array index, a tag number or an actual map key. */
@@ -42,7 +55,7 @@ export function failAt(error: unknown, item?: CborValue, step?: Step): never {
     if (error instanceof McborError) {
         const path = error.cborPath ?? [];
         Object.assign(error, {
-            offset:   error.offset ?? (item && offsets.get(item)),
+            offset:   error.offset ?? (item && Located.offsetOf(item)),
             cborPath: step === undefined ? path : [segment(step), ...path],
         });
     }
