@@ -29,7 +29,7 @@ import { reproducibly } from '../support/stability.js';
 import * as fc from 'fast-check';
 import { describe, expect, it }  from 'vitest';
 
-import { bytesToHex }            from '../../src/cbor/hex.js';
+import { bytesToHex, hexToBytes } from '../../src/cbor/hex.js';
 import { decodeMetrologicalValue, encodeMetrologicalValue } from '../../src/codec/index.js';
 import { MAX_MANTISSA_DIGITS, decimal, integer } from '../../src/model/decimal.js';
 import type { DecimalNumber }    from '../../src/model/decimal.js';
@@ -282,5 +282,26 @@ describe('arbitrary bytes as input', () => {
         );
 
     });
+
+});
+
+
+it('§3.4 keeps the presence and the scale of an explicit coverage factor of one', () => {
+
+    // The three spellings the specification names, and one whose map is
+    // needed for another key. Each is one reading and none is another.
+    const spellings = [
+        'D9ACDC8405040001',                         // 1
+        'D9ACDC84050400A201010201',                 // {1: 1, 2: 1}
+        'D9ACDC84050400A2010102C482211864',         // {1: 1, 2: 4([-2, 100])}
+        'D9ACDC84050400A201010401',                 // {1: 1, 4: 1}, no key 2
+    ];
+    const readings = spellings.map(hex => decodeMetrologicalValue(hexToBytes(hex)));
+
+    expect(readings.map(reading => bytesToHex(encodeMetrologicalValue(reading)))).toEqual(spellings);
+    expect(readings.map(reading => reading.uncertainty?.coverageFactor))
+        .toEqual([undefined, integer(1), decimal(100, -2), undefined]);
+    expect(readings.map(reading => formatMetrologicalValue(reading)))
+        .toEqual(['(5 ±1) A', '(5 ±1) A', '(5 ±1) A', '(5 ±1) A, dist=normal']);
 
 });

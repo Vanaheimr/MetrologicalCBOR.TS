@@ -1,7 +1,7 @@
 {
-  "commit": "4980aa45f240759db30ba605be1446e4925dc276",
+  "commit": "0b39961e7f1677f1288cedbbaeb93fec0b7037d7",
   "sha256": {
-    "README.md": "8b58544f074e9bdf82f9da1c7e8a07614fa43a93e84d29096bf6dc9627ce8a81",
+    "README.md": "e8d7bf75fe471184c710d6dbb3b669ecb9ec5afab82e5356d881742f13902b13",
     "IANA-registration.md": "02028a453fe5511bd98eb60328361f6d029e4f3bc400829df6602841864ac640",
     "tag-44252-signed-example.md": "9b612b774b6eef8910493f80e0b05e76f17fe5752604846c1c53a724156343ed",
     "metrological-text.md": "d54c8eba293343568065098ffea9e77bdfbaed6d6059f8f73846f48e36048fad",

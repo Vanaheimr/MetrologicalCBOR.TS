@@ -69,6 +69,9 @@ was waiting on is done: IANA registered tag 44252 on 2026-08-19 — see
 - Reading CBOR and text takes about half as long again as in 0.13.0, a few
   microseconds per measurement: decoded items remember their byte offset for
   error reports, and model values are frozen.
+- The specification is pinned to Whitepapers 0b39961. It now requires a CBOR
+  round trip to keep the presence and the scale of an explicit coverage factor
+  of one. The library already did, and a test and a matrix row now say so.
 - Raised the minimum Node.js version to 24.11.0, dropping support for Node.js
   20 and 22. CI tests Node.js 24 and 26.
 - Migrated property and fuzz tests to fast-check 5.0.1. Updated ESLint,
