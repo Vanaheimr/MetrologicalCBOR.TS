@@ -33,7 +33,8 @@
 import { McborError }                 from '../errors.js';
 import { METROLOGICAL_VALUE_TAG }     from '../tag.js';
 import type { UnitRegistry }          from '../registry/index.js';
-import { decode as decodeCbor }       from '../cbor/reader.js';
+import type { Step } from '../cbor/location.js';
+import { document, memberName, outputFailure, strictReadings } from './context.js';
 import type { DecodeOptions }         from '../cbor/reader.js';
 import type { CborValue }             from '../cbor/types.js';
 import { bytesToHex }                 from '../cbor/hex.js';
@@ -104,7 +105,13 @@ export interface ToJsonOptions {
      */
     readonly onUnknownTag?: (tag: bigint, value: CborValue, path: JsonPath) => JsonValue;
 
-    /** Options passed through to the CBOR decoder when decoding bytes. */
+    /**
+     * Require canonical readings and, for byte inputs, deterministic CBOR.
+     * Defaults to cbor.strict when supplied, otherwise false.
+     */
+    readonly strict?: boolean;
+
+    /** Override wire strictness and limits for byte inputs. Trees have no wire encoding to check. */
     readonly cbor?: DecodeOptions;
 
 }
@@ -128,16 +135,22 @@ export interface ToJsonOptions {
  */
 export function mcborToJson(input: Uint8Array | CborValue, options?: ToJsonOptions): JsonValue {
 
-    const item = input instanceof Uint8Array
-                     ? decodeCbor(input, options?.cbor ?? { strict: false })
-                     : input;
-
-    return convert(item, [], options ?? {});
+    const settings = options ?? {};
+    return convert(document(input, settings), [], settings);
 
 }
 
 
-function convert(item: CborValue, path: JsonPath, options: ToJsonOptions): JsonValue {
+function convert(item: CborValue, path: JsonPath, options: ToJsonOptions, step?: Step): JsonValue {
+    try {
+        return convertItem(item, path, options);
+    } catch (error) {
+        outputFailure(error, item, path, step);
+    }
+}
+
+
+function convertItem(item: CborValue, path: JsonPath, options: ToJsonOptions): JsonValue {
 
     switch (item.type) {
 
@@ -160,7 +173,7 @@ function convert(item: CborValue, path: JsonPath, options: ToJsonOptions): JsonV
             return convertBytes(item.value, path, options);
 
         case 'array':
-            return item.items.map((each, index) => convert(each, [...path, index], options));
+            return item.items.map((each, index) => convert(each, [...path, index], options, index));
 
         case 'map':
             return convertMap(item.entries, path, options);
@@ -228,13 +241,7 @@ function convertMap(entries: readonly (readonly [CborValue, CborValue])[],
 
     for (const [key, value] of entries) {
 
-        const name = keyOf(key, path, options);
-
-        // A duplicate would silently drop an entry, which the CBOR layer
-        // refuses to do and this layer has no business doing either.
-        if (Object.hasOwn(out, name))
-            throw new McborError('ERR_JSON_KEY',
-                                 `Two map keys become the same JSON name ${JSON.stringify(name)}${where(path)}.`);
+        const name = memberName(key, path, options, candidate => Object.hasOwn(out, candidate));
 
         // Defined rather than assigned, because assignment does not mean what
         // it appears to for two names. `out.__proto__ = x` sets the prototype
@@ -244,7 +251,7 @@ function convertMap(entries: readonly (readonly [CborValue, CborValue])[],
         // all while answering to the ones it was given. `JSON.parse` defines
         // the property, and this now agrees with it.
         Object.defineProperty(out, name, {
-            value:        convert(value, [...path, name], options),
+            value:        convert(value, [...path, name], options, key),
             writable:     true,
             enumerable:   true,
             configurable: true,
@@ -253,41 +260,6 @@ function convertMap(entries: readonly (readonly [CborValue, CborValue])[],
     }
 
     return out;
-
-}
-
-
-function keyOf(key: CborValue, path: JsonPath, options: ToJsonOptions): string {
-
-    if (key.type === 'text')
-        return key.value;
-
-    if (options.mapKeys !== 'stringify')
-        throw new McborError('ERR_JSON_KEY',
-                             `A map key of type ${key.type} cannot name a JSON member${where(path)}. ` +
-                             'Set mapKeys to "stringify" to write it in diagnostic notation.');
-
-    // Written the way the diagnostic notation would, which at least says what
-    // the key was rather than pretending it was text.
-    switch (key.type) {
-
-        case 'int':   return key.value.toString();
-        case 'bool':  return key.value ? 'true' : 'false';
-        case 'null':  return 'null';
-        case 'bytes': return `h'${bytesToHex(key.value).toLowerCase()}'`;
-
-        // A container or a tag as a key is well-formed CBOR and has no
-        // readable name at all, so even stringifying it would be an invention.
-        case 'array':
-        case 'map':
-        case 'tag':
-        case 'float':
-        case 'simple':
-        case 'undefined':
-            throw new McborError('ERR_JSON_KEY',
-                                 `A map key of type ${key.type} cannot name a JSON member${where(path)}.`);
-
-    }
 
 }
 
@@ -302,7 +274,7 @@ function convertTag(tag:     bigint,
     if (tag === BigInt(METROLOGICAL_VALUE_TAG)) {
 
         const reading = metrologicalValueFromCbor({ type: 'tag', tag, value }, {
-            strict:   false,
+            strict:   strictReadings(options),
             ...(options.registry === undefined ? {} : { registry: options.registry }),
         });
 
@@ -316,7 +288,7 @@ function convertTag(tag:     bigint,
     // A date is a string in JSON anyway, so it passes through as what it wraps.
     if ((tag === TAG_DATE_TIME || tag === TAG_EPOCH_TIME) &&
         (value.type === 'text' || value.type === 'int' || value.type === 'float'))
-        return convert(value, path, options);
+        return convert(value, path, options, tag);
 
     if (options.onUnknownTag !== undefined)
         return options.onUnknownTag(tag, value, path);

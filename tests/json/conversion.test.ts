@@ -27,7 +27,7 @@ import { describe, expect, it } from 'vitest';
 
 import { bytesToHex, hexToBytes } from '../../src/cbor/hex.js';
 import { decodeHex }              from '../../src/cbor/reader.js';
-import { jsonToMcbor, mcborToJson } from '../../src/json/index.js';
+import { jsonToMcbor, jsonTextToMcbor, mcborToJson } from '../../src/json/index.js';
 import { fromBase64Url, toBase64Url, toJsonPointer } from '../../src/json/types.js';
 import type { JsonPath }          from '../../src/json/types.js';
 import { UnitRegistry }            from '../../src/registry/index.js';
@@ -44,6 +44,14 @@ const PLUS_MINUS = '±';
  * nothing - so every test that means the specified conversion says so.
  */
 const AS_SPECIFIED = { readings: 'auto' } as const;
+
+it.each(['1 m**s', '1×10³⁻¹ V', '1 m^9007199254740993/2'])(
+    'metrological-text §3.2 leaves malformed %s as text in auto mode', text => {
+        const plain = jsonToMcbor(text);
+        expect(jsonToMcbor(text, AS_SPECIFIED)).toStrictEqual(plain);
+        expect(jsonTextToMcbor(JSON.stringify(text), AS_SPECIFIED)).toStrictEqual(plain);
+    },
+);
 
 describe('the meter reading of the worked example', () => {
 

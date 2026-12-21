@@ -41,6 +41,39 @@ import { unitById }              from '../../src/model/unit.js';
 const MICRO_SIGN     = 'µ';
 const GREEK_SMALL_MU = 'μ';
 const OHM            = 'Ω';
+
+describe('metrological-text §2.1 — complete factors and exponents', () => {
+
+    it.each(['1 m**s', '1 m · * s', '1 *V', '1 V·', '1×10³⁻¹ V', '1×10⁻³⁺¹ V', '1×10⁺ V'])(
+        'rejects malformed %s', text => {
+            expect(codeOf(() => parseMetrologicalValue(text))).toBe('ERR_TEXT_SYNTAX');
+        },
+    );
+
+    it.each(['1 m^9007199254740993', '1 m^-9007199254740993/2', '1 m^2/9007199254740993',
+             '1 m' + toSuperscript(2 ** 53)])('§7 never rounds %s', text => {
+        expect(codeOf(() => parseMetrologicalValue(text))).toBe('ERR_UNIT_EXPONENT_DENOMINATOR');
+    });
+
+    it.each(['1 m^9007199254740991', '1 m^-9007199254740991/2', '1 m^2/9007199254740991'])(
+        'retains the last safe integer in %s through CBOR', text => {
+            const bytes = encodeMetrologicalValue(parseMetrologicalValue(text));
+            expect(formatMetrologicalValue(decodeMetrologicalValue(bytes))).toBe(text);
+        },
+    );
+
+    it('accepts a signed scale and spaced product separators', () => {
+        expect(formatMetrologicalValue(parseMetrologicalValue('1×10⁺³ V * A'))).toBe('1 kV·A');
+        expect(formatMetrologicalValue(parseMetrologicalValue('1×10⁻³ V'))).toBe('1 mV');
+    });
+
+    it('§3.2 keeps leading U+FEFF distinct from V and refuses it as a private text token', () => {
+        expect(codeOf(() => UnitRegistry.standard.withPrivateUnits({ id: 40000, symbol: '\uFEFFV', name: 'private' })))
+            .toBe('ERR_REGISTRY_CONFLICT');
+        expect(codeOf(() => decodeMetrologicalValue(hexToBytes('D9ACDC820164EFBBBF56')))).toBe('ERR_UNIT_UNKNOWN');
+    });
+
+});
 const OHM_SIGN       = 'Ω';
 const DEGREE_CELSIUS = '°C';
 const MIDDLE_DOT     = '·';

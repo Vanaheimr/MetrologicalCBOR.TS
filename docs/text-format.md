@@ -6,11 +6,9 @@
 A metrological value written as one line of text: `230 V`, `1.10 kWh`,
 `(230.00 ±0.12) V, k=2`.
 
-This is a **second encoding** of a reading, not a rendering of one. Text
-written by `formatMetrologicalValue` parses back to the same reading and
-therefore to the same canonical CBOR bytes. That property is what lets a whole
-document be carried through JSON with every measurement in it intact, and every
-rule below exists to keep it.
+Text preserves the reading and the stated scale of its magnitude. Two wire
+details become implicit or canonical during conversion. Section 8 lists
+both. Verify signatures over the original CBOR bytes.
 
 The normative source is the specification's
 [metrological-text.md](https://github.com/OpenChargingTechnology/Whitepapers/blob/master/MetrologicalCBOR/metrological-text.md);
@@ -32,17 +30,18 @@ plus-minus      = %x00B1        ; PLUS-MINUS SIGN
 number          = [ sign ] 1*DIGIT [ "." 1*DIGIT ] [ ( "e" / "E" ) [ sign ] 1*DIGIT ]
 sign            = "+" / "-"
 
-scale           = ( %x00D7 / "x" / "*" ) "10" ( "^" [ sign ] 1*DIGIT / 1*superscript )
+scale           = ( %x00D7 / "x" / "*" ) "10" ( "^" [ sign ] 1*DIGIT / superscript )
 
 unit-expression = factor *( separator factor )
 separator       = *SP ( %x00B7 / "*" ) *SP     ; MIDDLE DOT or asterisk, never a bare space
 
 factor          = unit-token [ exponent ]
 unit-token      = 1*( %x21-7E / non-ascii )    ; resolved against the registry, see 4
-exponent        = 1*superscript
+exponent        = superscript
                 / "^" [ sign ] 1*DIGIT [ "/" 1*DIGIT ]
 
-superscript     = %x2070 / %x00B9 / %x00B2 / %x00B3 / %x2074-2079 / %x207A / %x207B
+superscript     = [ %x207A / %x207B ] 1*super-digit
+super-digit     = %x2070 / %x00B9 / %x00B2 / %x00B3 / %x2074-2079
 
 extension       = "k"    [ SP ] "=" [ SP ] number
                 / "p"    [ SP ] "=" [ SP ] number
@@ -53,6 +52,10 @@ distribution    = "normal" / "rectangular" / "triangular" / "u-shaped" / "studen
 ```
 
 Input is normalised to Unicode Normalization Form C before anything else.
+Each product separator requires a factor on both sides. A superscript sign
+may appear only once, before the digits. Unit exponents and both components
+of a rational power must be safe integers (absolute value at most
+9,007,199,254,740,991) before reduction.
 
 ## 2. What the canonical output looks like
 
@@ -119,6 +122,14 @@ is ever registered.
 
 Lookup is case-sensitive throughout: `T` is the tesla and `t` the tonne, `S`
 the siemens and `s` the second, `M` mega and `m` milli.
+
+Private symbols and aliases are checked together after NFC normalization.
+Each must be a non-empty token without whitespace, control characters,
+unpaired surrogates, product or exponent syntax, commas, slashes, × or ±.
+The token `x10` is reserved because `x10^3` denotes a scale on input.
+A private token such as `kWh` would hide an existing prefixed unit.
+`withPrivateUnits` rejects these conflicts with `ERR_REGISTRY_CONFLICT`,
+including collisions introduced by later registrations and by aliases.
 
 ### 4.2 Only the leading factor may carry a prefix
 
@@ -214,6 +225,8 @@ not understood at all.
 
 ## 8. What the format does not carry
 
+- **An explicit coverage factor equal to one.** Section 2.5 omits `k=1`,
+  including `k=1.00`. Direct CBOR round trips retain it.
 - **How the unit was spelled on the wire.** A unit written as a symbol rather
   than as an identification (which the specification permits but discourages)
   comes back as the identification. Text round-trips to the *canonical*
@@ -232,7 +245,7 @@ not understood at all.
   ASCII spelling — deterministically, because the collisions this format can
   suffer from are structured rather than random.
 - A hundred thousand generated readings per run, checking that text reads back
-  to identical bytes, and that writing what was read reproduces the text.
+  to the canonical bytes after applying the two rules in Section 8.
 - Arbitrary strings, checking that the parser either reads them or rejects
   them and never does anything else.
 

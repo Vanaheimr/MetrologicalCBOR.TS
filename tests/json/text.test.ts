@@ -543,7 +543,7 @@ describe('what the exact path refuses', () => {
             // Each of these doubles lies a hair below the millisecond it was
             // written as; truncating the double, or its product with 1000,
             // writes the millisecond before. Rounded to the microsecond first,
-            // as Vanaheimr Styx does, they are what they say.
+            // as in MetrologicalCBOR.NET, they are what they say.
             expect(jsonOf('C1FB41D9B0E7E6C01062')).toBe('"2024-08-19T19:40:11.001Z"');   // 1724096411.001
             expect(jsonOf('C1FB41D0084226BCBC6A')).toBe('"2004-02-04T14:58:34.949Z"');   // 1075906714.949
             expect(jsonOf('C1FB41D64A0A9401CAC0')).toBe('"2017-05-26T13:14:56.028Z"');   // 1495804496.0279999

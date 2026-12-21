@@ -21,6 +21,8 @@ examples/package-lock.json
 # the unit registry against it entry by entry where it is present, and skips
 # where it is not.
 spec/
+.spec-fetch/
+/reports/conformance.json
 
 # Editors
 .idea/

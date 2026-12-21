@@ -332,8 +332,8 @@ const PRESENT   = existsSync(SPEC_PATH);
  * at all: the guard suppressed the tests and the read threw first.
  *
  * That is what broke the first release. The specification is fetched rather
- * than committed, CI fetches it before testing and the release workflow does
- * not, so a suite that was supposed to skip failed instead — and it failed only
+ * than committed, the original release workflow ran without it. A suite that
+ * was supposed to skip failed instead — and it failed only
  * where nobody had a working copy of the document lying about, which is
  * everywhere except a maintainer's machine.
  */

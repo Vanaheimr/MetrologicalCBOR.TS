@@ -59,6 +59,7 @@ export {
     walk,
     DEFAULT_LIMITS,
     type CborPath,
+    type CborPathSegment,
     type CborValue,
     type DecodeLimits,
     type DecodeOptions,

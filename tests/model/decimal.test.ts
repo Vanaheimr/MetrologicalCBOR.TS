@@ -24,7 +24,8 @@
  * tests assert exact strings rather than approximate numbers.
  */
 
-import fc                        from 'fast-check';
+import { reproducibly } from '../support/stability.js';
+import * as fc from 'fast-check';
 import { describe, expect, it }  from 'vitest';
 
 import {
@@ -124,9 +125,9 @@ describe('parsing', () => {
         expect(codeOf(() => parseDecimal(text))).not.toBe('no throw');
     });
 
-    it('round-trips through text for any mantissa and scale', () => {
+    it('round-trips through text for any mantissa and scale', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(
                 fc.bigInt({ min: -(10n ** 40n), max: 10n ** 40n }),
                 fc.integer({ min: -40, max: 40 }),
@@ -138,14 +139,14 @@ describe('parsing', () => {
                     expect(compareDecimal(parseDecimal(text), value)).toBe(0);
                 },
             ),
-            { numRuns: 2000 },
+            reproducibly(2000),
         );
 
     });
 
-    it('recovers the exact representation where the scale is written', () => {
+    it('recovers the exact representation where the scale is written', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(
                 fc.bigInt({ min: -(10n ** 40n), max: 10n ** 40n }),
                 fc.integer({ min: -40, max: 0 }),
@@ -158,7 +159,7 @@ describe('parsing', () => {
                     expect(scaleOf(back)).toBe(scaleOf(value));
                 },
             ),
-            { numRuns: 2000 },
+            reproducibly(2000),
         );
 
     });
@@ -261,20 +262,20 @@ describe('comparison', () => {
 
     });
 
-    it('is a total order over generated values', () => {
+    it('is a total order over generated values', async () => {
 
         const anyDecimal = fc.tuple(
             fc.bigInt({ min: -(10n ** 20n), max: 10n ** 20n }),
             fc.integer({ min: -30, max: 30 }),
         ).map(([mantissa, exponent]) => decimal(mantissa, exponent));
 
-        fc.assert(
+        await fc.assert(
             fc.property(anyDecimal, anyDecimal, (left, right) => {
                 const forwards  = compareDecimal(left, right);
                 const backwards = compareDecimal(right, left);
                 expect(forwards).toBe(-backwards === 0 ? 0 : -backwards);
             }),
-            { numRuns: 2000 },
+            reproducibly(2000),
         );
 
     });

@@ -34,6 +34,41 @@ import { codeOf }           from '../support/errors.js';
 
 
 
+describe('RFC 8949 §3.1 — string contents', () => {
+
+    it.each(['63EFBBBF', '64EFBBBF56', 'A261560164EFBBBF5602'])(
+        'preserves leading U+FEFF in text and distinct map keys (%s)', hex => {
+            expect(encodeToHex(decodeHex(hex))).toBe(hex);
+        },
+    );
+
+    it('§3.2.3 keeps U+FEFF at the start of each text chunk', () => {
+        expect(decodeHex('7F63EFBBBF64EFBBBF56FF', { strict: false }))
+            .toStrictEqual({ type: 'text', value: '\uFEFF\uFEFFV' });
+    });
+
+    it.each([
+        ['Uint8Array', Uint8Array.of(0x42, 1, 2)],
+        ['Buffer', Buffer.from([0, 0x42, 1, 2, 0]).subarray(1, 4)],
+    ] as const)('owns the decoded bytes independently of a %s input', (_, input) => {
+        const item = decode(input);
+        input[1] = 9;
+        expect(encodeToHex(item)).toBe('420102');
+        if (item.type !== 'bytes') throw new Error('Expected bytes');
+        item.value[1] = 8;
+        expect(input[2]).toBe(2);
+    });
+
+    it('detaches nested bytes when decodeFirst reads a reusable Buffer', () => {
+        const input = Buffer.from('81410102', 'hex');
+        const { value, bytesRead } = decodeFirst(input);
+        input.fill(0);
+        expect(bytesRead).toBe(3);
+        expect(encodeToHex(value)).toBe('814101');
+    });
+
+});
+
 describe('ill-formed input', () => {
 
     it.each([

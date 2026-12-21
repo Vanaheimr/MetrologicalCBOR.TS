@@ -29,7 +29,8 @@
  * type, which `JSON.stringify` is the arbiter of.
  */
 
-import fc                        from 'fast-check';
+import { seeded } from '../support/stability.js';
+import * as fc from 'fast-check';
 import { describe, expect, it }  from 'vitest';
 
 import { bytesToHex }            from '../../src/cbor/hex.js';
@@ -64,24 +65,24 @@ const anyJson: fc.Arbitrary<JsonValue> = fc.letrec<{ value: JsonValue }>(tie => 
 
 describe('JSON into CBOR', () => {
 
-    it('either converts or refuses, and never a third thing', () => {
+    it('either converts or refuses, and never a third thing', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(anyJson, json => {
                 outcome(() => jsonToMcbor(json));
             }),
-            { numRuns: FUZZ_RUNS },
+            seeded(FUZZ_RUNS),
         );
 
     });
 
-    it('produces bytes that decode, for everything it converts', () => {
+    it('produces bytes that decode, for everything it converts', async () => {
 
         // The output is not merely bytes: it is a document, and it has to
         // survive the reader that will meet it at the other end — the strict
         // one, since what this library writes is what it says a conforming
         // encoder writes.
-        fc.assert(
+        await fc.assert(
             fc.property(anyJson, json => {
 
                 const result = outcome(() => jsonToMcbor(json));
@@ -90,20 +91,20 @@ describe('JSON into CBOR', () => {
                     expect(typeof decode(result.value).type).toBe('string');
 
             }),
-            { numRuns: FUZZ_RUNS },
+            seeded(FUZZ_RUNS),
         );
 
     });
 
-    it('either converts or refuses under every detection setting', () => {
+    it('either converts or refuses under every detection setting', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(anyJson, json => {
                 outcome(() => jsonToCbor(json, { readings: 'none' }));
                 outcome(() => jsonToCbor(json, { readings: 'auto' }));
                 outcome(() => jsonToCbor(json, { readings: text => text.length > 2 }));
             }),
-            { numRuns: FUZZ_RUNS },
+            seeded(FUZZ_RUNS),
         );
 
     });
@@ -148,8 +149,8 @@ describe('JSON into CBOR', () => {
     });
 
     it('refuses a number JSON can write but CBOR cannot carry as one', () => {
-        expect(outcome(() => jsonToCbor(Number.NaN as unknown as JsonValue)).ok).toBe(false);
-        expect(outcome(() => jsonToCbor(Infinity as unknown as JsonValue)).ok).toBe(false);
+        expect(outcome(() => jsonToCbor(Number.NaN)).ok).toBe(false);
+        expect(outcome(() => jsonToCbor(Infinity)).ok).toBe(false);
     });
 
 });
@@ -157,23 +158,23 @@ describe('JSON into CBOR', () => {
 
 describe('CBOR into JSON', () => {
 
-    it('either converts or refuses a damaged document', () => {
+    it('either converts or refuses a damaged document', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(mutated(), bytes => {
                 outcome(() => mcborToJson(bytes));
             }),
-            { numRuns: FUZZ_RUNS },
+            seeded(FUZZ_RUNS),
         );
 
     });
 
-    it('produces JSON in fact, not only in type', () => {
+    it('produces JSON in fact, not only in type', async () => {
 
         // `JsonValue` is a TypeScript claim; `JSON.stringify` is the run-time
         // one. A value that types as JSON and does not serialise would reach a
         // caller as a document that cannot be written to disk.
-        fc.assert(
+        await fc.assert(
             fc.property(mutated(), bytes => {
 
                 const result = outcome(() => mcborToJson(bytes, { bytes: 'base64url', mapKeys: 'stringify' }));
@@ -182,14 +183,14 @@ describe('CBOR into JSON', () => {
                     expect(typeof JSON.stringify(result.value)).toBe('string');
 
             }),
-            { numRuns: FUZZ_RUNS },
+            seeded(FUZZ_RUNS),
         );
 
     });
 
-    it('either converts or refuses under every option', () => {
+    it('either converts or refuses under every option', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(mutated(), bytes => {
                 outcome(() => mcborToJson(bytes, { bytes: 'hex' }));
                 outcome(() => mcborToJson(bytes, { bytes: 'error' }));
@@ -198,19 +199,19 @@ describe('CBOR into JSON', () => {
                 outcome(() => mcborToJson(bytes, { mapKeys: 'stringify' }));
                 outcome(() => mcborToJson(bytes, { onUnknownTag: (tag) => tag.toString() }));
             }),
-            { numRuns: FUZZ_RUNS },
+            seeded(FUZZ_RUNS),
         );
 
     });
 
-    it('never turns a reading into something other than a reading', () => {
+    it('never turns a reading into something other than a reading', async () => {
 
         // The one conversion that must not lose anything. Damage can destroy
         // the tag itself, and what is left is then an ordinary CBOR item that
         // correctly becomes an ordinary JSON value — so the claim is
         // conditional on the bytes still *being* a reading. Where they are, the
         // JSON is one string and that string reads back to the same reading with implicit unity.
-        fc.assert(
+        await fc.assert(
             fc.property(mutatedReading(), bytes => {
 
                 const reading = outcome(() => decodeMetrologicalValue(bytes, { strict: false }));
@@ -225,7 +226,7 @@ describe('CBOR into JSON', () => {
                     .toBe(bytesToHex(encodeMetrologicalValue(afterText(reading.value))));
 
             }),
-            { numRuns: FUZZ_RUNS },
+            seeded(FUZZ_RUNS),
         );
 
     });
@@ -235,7 +236,7 @@ describe('CBOR into JSON', () => {
 
 describe('the two directions together', () => {
 
-    it('carries a document of readings and text back byte for byte', () => {
+    it('carries a document of readings and text back byte for byte', async () => {
 
         // The narrow guarantee stated in the README, held against generated
         // documents rather than chosen ones: what JSON can hold exactly comes
@@ -252,7 +253,7 @@ describe('the two directions together', () => {
             ),
         })).value;
 
-        fc.assert(
+        await fc.assert(
             fc.property(roundTrippable, json => {
 
                 const bytes = jsonToMcbor(json);
@@ -260,7 +261,7 @@ describe('the two directions together', () => {
                 expect(bytesToHex(jsonToMcbor(mcborToJson(bytes)))).toBe(bytesToHex(bytes));
 
             }),
-            { numRuns: FUZZ_RUNS },
+            seeded(FUZZ_RUNS),
         );
 
     });

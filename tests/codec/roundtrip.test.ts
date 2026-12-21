@@ -25,7 +25,8 @@
  * always produces the same bytes.
  */
 
-import fc                        from 'fast-check';
+import { reproducibly } from '../support/stability.js';
+import * as fc from 'fast-check';
 import { describe, expect, it }  from 'vitest';
 
 import { bytesToHex }            from '../../src/cbor/hex.js';
@@ -125,13 +126,13 @@ const anyValue: fc.Arbitrary<MetrologicalValue> = fc.record({
 
 describe('round trips', () => {
 
-    it('preserves generated boundary mantissas and scales through CBOR, text and JSON', () => {
+    it('preserves generated boundary mantissas and scales through CBOR, text and JSON', async () => {
         const bits = fc.constantFrom(53, 63, 64, 65, 1023, 1024, 1025, 3321);
         const boundary = fc.oneof(
             bits.map(n => 1n << BigInt(n)),
             fc.constant(10n ** BigInt(MAX_MANTISSA_DIGITS) - 2n),
         );
-        fc.assert(fc.property(boundary, fc.boolean(), fc.integer({ min: -1, max: 1 }),
+        await fc.assert(fc.property(boundary, fc.boolean(), fc.integer({ min: -1, max: 1 }),
                               fc.constantFrom(0, 1, 2, 308, 1000, 10000), (base, negative, delta, scale) => {
             const n = (base + BigInt(delta)) * (negative ? -1n : 1n);
             const reading = metrologicalValue({ value: scale === 0 ? integer(n) : decimal(n, -scale), unit: unitById(4) });
@@ -140,7 +141,7 @@ describe('round trips', () => {
             expect(decoded.equalsRepresentation(reading)).toBe(true);
             expect(parseMetrologicalValue(formatMetrologicalValue(decoded)).equalsRepresentation(reading)).toBe(true);
             expect(bytesToHex(jsonTextToMcbor(mcborToJsonText(bytes), { readings: 'auto' }))).toBe(bytesToHex(bytes));
-        }), { numRuns: 200 });
+        }), reproducibly(200));
     });
 
     it.each([308, 309, MAX_MANTISSA_DIGITS])('preserves %i digits with default options', digits => {
@@ -154,84 +155,84 @@ describe('round trips', () => {
         }
     });
 
-    it('a reading survives the wire unchanged', () => {
+    it('a reading survives the wire unchanged', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(anyValue, value => {
                 const bytes   = encodeMetrologicalValue(value, { units: 'preserve' });
                 const decoded = decodeMetrologicalValue(bytes);
                 expect(decoded.equalsRepresentation(value)).toBe(true);
             }),
-            { numRuns: 3000 },
+            reproducibly(3000),
         );
 
     });
 
-    it('the bytes survive the model unchanged', () => {
+    it('the bytes survive the model unchanged', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(anyValue, value => {
                 const bytes = encodeMetrologicalValue(value, { units: 'preserve' });
                 const again = encodeMetrologicalValue(decodeMetrologicalValue(bytes), { units: 'preserve' });
                 expect(bytesToHex(again)).toBe(bytesToHex(bytes));
             }),
-            { numRuns: 3000 },
+            reproducibly(3000),
         );
 
     });
 
-    it('the encoding is a function of the reading alone', () => {
+    it('the encoding is a function of the reading alone', async () => {
 
         // Encoded twice from the same value, the bytes are the same. This is
         // what makes a signature over measurement data reproducible.
-        fc.assert(
+        await fc.assert(
             fc.property(anyValue, value => {
                 expect(bytesToHex(encodeMetrologicalValue(value)))
                     .toBe(bytesToHex(encodeMetrologicalValue(value)));
             }),
-            { numRuns: 1000 },
+            reproducibly(1000),
         );
 
     });
 
-    it('the canonical encoding is stable under re-decoding', () => {
+    it('the canonical encoding is stable under re-decoding', async () => {
 
         // Canonical output drops the symbolic spelling, so decoding it and
         // encoding again must reach a fixed point immediately.
-        fc.assert(
+        await fc.assert(
             fc.property(anyValue, value => {
                 const once  = encodeMetrologicalValue(value);
                 const twice = encodeMetrologicalValue(decodeMetrologicalValue(once));
                 expect(bytesToHex(twice)).toBe(bytesToHex(once));
             }),
-            { numRuns: 3000 },
+            reproducibly(3000),
         );
 
     });
 
-    it('the canonical encoding denotes the same quantity as what it came from', () => {
+    it('the canonical encoding denotes the same quantity as what it came from', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(anyValue, value => {
                 const decoded = decodeMetrologicalValue(encodeMetrologicalValue(value));
                 expect(decoded.compareQuantity(value)).toBe(0);
                 expect(decoded.prefix).toBe(value.prefix);
             }),
-            { numRuns: 3000 },
+            reproducibly(3000),
         );
 
     });
 
-    it('the decimal scale of the reading is never touched', () => {
+    it('the decimal scale of the reading is never touched', async () => {
 
         // The property the whole format exists for: 1.10 does not become 1.1.
-        fc.assert(
+        await fc.assert(
             fc.property(anyValue, value => {
                 const decoded = decodeMetrologicalValue(encodeMetrologicalValue(value));
                 expect(decoded.value.kind).toBe(value.value.kind);
                 expect(decoded.formatValue()).toBe(value.formatValue());
             }),
-            { numRuns: 3000 },
+            reproducibly(3000),
         );
 
     });
@@ -241,9 +242,9 @@ describe('round trips', () => {
 
 describe('arbitrary bytes as input', () => {
 
-    it('are either decoded or rejected, never anything else', () => {
+    it('are either decoded or rejected, never anything else', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(fc.uint8Array({ maxLength: 48 }), input => {
 
                 let decoded;
@@ -261,14 +262,14 @@ describe('arbitrary bytes as input', () => {
                     .toBe(bytesToHex(input));
 
             }),
-            { numRuns: 20000 },
+            reproducibly(20000),
         );
 
     });
 
-    it('are decoded or rejected in lenient mode too', () => {
+    it('are decoded or rejected in lenient mode too', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(fc.uint8Array({ maxLength: 48 }), input => {
                 try {
                     decodeMetrologicalValue(input, { strict: false });
@@ -277,7 +278,7 @@ describe('arbitrary bytes as input', () => {
                     expect(error).toBeInstanceOf(Error);
                 }
             }),
-            { numRuns: 20000 },
+            reproducibly(20000),
         );
 
     });

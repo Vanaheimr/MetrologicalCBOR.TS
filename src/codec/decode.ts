@@ -29,7 +29,8 @@
  * that is not an SI prefix.
  */
 
-import { ValueError }                        from '../errors.js';
+import { at, failAt }                    from '../cbor/location.js';
+import { McborError, ValueError }            from '../errors.js';
 import type { McborErrorCode }               from '../errors.js';
 import { METROLOGICAL_VALUE_TAG }            from '../tag.js';
 import { UnitRegistry }                      from '../registry/index.js';
@@ -130,20 +131,26 @@ export function metrologicalValueFromCbor(item:     CborValue,
                                           options?: DecodeValueOptions): MetrologicalValue
 {
 
+    if (item.type !== 'tag' || item.tag !== BigInt(METROLOGICAL_VALUE_TAG))
+        failAt(new ValueError('ERR_TAG_MISMATCH',
+                             `Expected tag ${String(METROLOGICAL_VALUE_TAG)}, found ${describe(item)}.`,
+                             { clause: '3' }), item);
+
+    return at(item.value, item.tag, () => readContent(item.value, options));
+}
+
+
+function readContent(content: CborValue, options?: DecodeValueOptions): MetrologicalValue {
+
     const strict   = options?.strict ?? true;
     const registry = options?.registry ?? UnitRegistry.standard;
 
-    if (item.type !== 'tag' || item.tag !== BigInt(METROLOGICAL_VALUE_TAG))
-        throw new ValueError('ERR_TAG_MISMATCH',
-                             `Expected tag ${String(METROLOGICAL_VALUE_TAG)}, found ${describe(item)}.`,
-                             { clause: '3' });
-
-    if (item.value.type !== 'array')
+    if (content.type !== 'array')
         throw new ValueError('ERR_ARITY',
-                             `The content of tag ${String(METROLOGICAL_VALUE_TAG)} is ${describe(item.value)}, not an array.`,
+                             `The content of tag ${String(METROLOGICAL_VALUE_TAG)} is ${describe(content)}, not an array.`,
                              { clause: '3' });
 
-    const items = item.value.items;
+    const items = content.items;
 
     // "The tag content MUST be an array of two, three or four data items.
     //  Any other length is an error."
@@ -152,25 +159,25 @@ export function metrologicalValueFromCbor(item:     CborValue,
                              `The content of tag ${String(METROLOGICAL_VALUE_TAG)} has ${String(items.length)} items; it must have two, three or four.`,
                              { clause: '3' });
 
-    const value = readNumber(items[0]!, 'the reading');
-    const unit  = readUnit(items[1]!, registry, strict);
+    const value = at(items[0]!, 0, () => readNumber(items[0]!, 'the reading'));
+    const unit  = at(items[1]!, 1, () => readUnit(items[1]!, registry, strict));
 
     const hasUncertainty = items.length === 4;
-    const prefix         = items.length >= 3 ? readPrefix(items[2]!) : SIPrefix.None;
+    const prefix         = items.length >= 3 ? at(items[2]!, 2, () => readPrefix(items[2]!)) : SIPrefix.None;
 
     // Section 3.3 requires the prefix to be written when an uncertainty
     // follows it. Writing it anyway where it is 0 and nothing follows gives a
     // second encoding of the same reading, which Section 6 does not allow.
     if (strict && items.length === 3 && prefix === SIPrefix.None)
-        throw new ValueError('ERR_PREFIX_REDUNDANT',
+        failAt(new ValueError('ERR_PREFIX_REDUNDANT',
                              'A prefix of 0 is written although it could have been omitted, which gives the same reading two encodings.',
-                             { clause: '6' });
+                             { clause: '6' }), items[2], 2);
 
     return new MetrologicalValue({
         value,
         unit,
         prefix,
-        uncertainty: hasUncertainty ? readUncertainty(items[3]!, strict) : undefined,
+        uncertainty: hasUncertainty ? at(items[3]!, 3, () => readUncertainty(items[3]!, strict)) : undefined,
     });
 
 }
@@ -207,34 +214,37 @@ function readNumber(item: CborValue, what: string): DecimalNumber {
                              `${what} is ${describe(item)}; it must be an integer or a decimal fraction.`,
                              { clause: '3.1' });
 
-    if (item.value.type !== 'array' || item.value.items.length !== 2)
+    return at(item.value, item.tag, () => readFraction(item.value, what));
+
+}
+
+
+function readFraction(pair: CborValue, what: string): DecimalNumber {
+    if (pair.type !== 'array' || pair.items.length !== 2)
         throw new ValueError('ERR_VALUE_TYPE',
                              `${what} is a decimal fraction whose content is not a pair.`,
                              { clause: '3.1' });
 
-    const [exponentItem, mantissaItem] = item.value.items;
+    const exponentItem = pair.items[0]!;
+    const mantissaItem = pair.items[1]!;
+    const exponent = at(exponentItem, 0, () => {
+        if (exponentItem.type !== 'int')
+            throw new ValueError('ERR_VALUE_TYPE', what + ' has a decimal exponent that is not an integer.',
+                                 { clause: '3.1' });
+        const power = toExponent(exponentItem.value, what);
+        if (power >= 0)
+            throw new ValueError('ERR_VALUE_TYPE',
+                                 `${what} is a decimal fraction with the non-negative exponent ${String(power)}.`,
+                                 { clause: '3.1' });
+        return power;
+    });
 
-    if (exponentItem?.type !== 'int')
-        throw new ValueError('ERR_VALUE_TYPE',
-                             `${what} has a decimal exponent that is not an integer.`,
-                             { clause: '3.1' });
-
-    if (mantissaItem?.type !== 'int')
-        throw new ValueError('ERR_VALUE_TYPE',
-                             `${what} has a mantissa that is not an integer.`,
-                             { clause: '3.1' });
-
-    const exponent = toExponent(exponentItem.value, what);
-
-    // A decimal fraction states decimal places, so its exponent is negative
-    // on the wire; an integral reading is written as an integer (Section 3.1).
-    if (exponent >= 0)
-        throw new ValueError('ERR_VALUE_TYPE',
-                             `${what} is a decimal fraction with the non-negative exponent ${String(exponent)}; an integral reading is written as an integer.`,
-                             { clause: '3.1' });
-
-    return decimal(mantissaItem.value, exponent);
-
+    return at(mantissaItem, 1, () => {
+        if (mantissaItem.type !== 'int')
+            throw new ValueError('ERR_VALUE_TYPE', what + ' has a mantissa that is not an integer.',
+                                 { clause: '3.1' });
+        return decimal(mantissaItem.value, exponent);
+    });
 }
 
 
@@ -297,17 +307,17 @@ function readProduct(items: readonly CborValue[], registry: UnitRegistry, strict
                              'A product of powers has no factors.',
                              { clause: '3.2' });
 
-    const factors: UnitFactor[] = items.map(each => {
+    const factors: UnitFactor[] = items.map((each, index) => at(each, index, () => {
 
         if (each.type !== 'array' || each.items.length !== 2)
             throw new ValueError('ERR_VALUE_TYPE',
                                  `A factor of a product is ${describe(each)}; it must be a unit and an exponent.`,
                                  { clause: '3.2' });
 
-        return factor(readNamedUnit(each.items[0]!, registry),
-                      readExponent(each.items[1]!, strict));
+        return factor(at(each.items[0]!, 0, () => readNamedUnit(each.items[0]!, registry)),
+                      at(each.items[1]!, 1, () => readExponent(each.items[1]!, strict)));
 
-    });
+    }));
 
     // A single unit to the first power is a named unit. An encoder must never
     // write the one-element array, so strict mode refuses to read one;
@@ -354,17 +364,19 @@ function readExponent(item: CborValue, strict: boolean): UnitExponent {
                              `A unit exponent is ${describe(item)}; it must be an integer or a numerator and a denominator.`,
                              { clause: '3.2' });
 
-    const [numerator, denominator] = item.items;
-
-    if (numerator?.type !== 'int' || denominator?.type !== 'int')
-        throw new ValueError('ERR_VALUE_TYPE',
-                             'A rational unit exponent has a part that is not an integer.',
-                             { clause: '3.2' });
-
-    const written  = [toSmallInteger(numerator.value,   'A unit exponent numerator',   'ERR_UNIT_EXPONENT_DENOMINATOR', '3.2'),
-                      toSmallInteger(denominator.value, 'A unit exponent denominator', 'ERR_UNIT_EXPONENT_DENOMINATOR', '3.2')] as const;
-
-    const exponent = unitExponent(written[0], written[1]);
+    const part = (index: number, name: string) => {
+        const input = item.items[index]!;
+        return at(input, index, () => {
+            if (input.type !== 'int')
+                throw new ValueError('ERR_VALUE_TYPE',
+                                     'A rational unit exponent has a part that is not an integer.',
+                                     { clause: '3.2' });
+            return toSmallInteger(input.value, name, 'ERR_UNIT_EXPONENT_DENOMINATOR', '3.2');
+        });
+    };
+    const written = [part(0, 'A unit exponent numerator'), part(1, 'A unit exponent denominator')] as const;
+    const index = written[1] <= 0 ? 1 : 0;
+    const exponent = at(item.items[index]!, index, () => unitExponent(written[0], written[1]));
 
     if (strict && (exponent.kind === 'integer' ||
                    exponent.numerator   !== written[0] ||
@@ -436,68 +448,80 @@ function readUncertainty(item: CborValue, strict: boolean): Uncertainty {
 
     for (const [key, value] of item.entries) {
 
-        if (key.type !== 'int')
-            throw new ValueError('ERR_UNCERTAINTY_UNKNOWN_KEY',
-                                 `An uncertainty map has a key that is ${describe(key)}; its keys are small integers.`,
-                                 { clause: '3.4' });
-
-        switch (key.value) {
-
-            case KEY_MAGNITUDE:
-                magnitude = readNumber(value, 'The uncertainty magnitude');
-                break;
-
-            case KEY_COVERAGE_FACTOR:
-                coverageFactor = readNumber(value, 'The coverage factor');
-                break;
-
-            case KEY_COVERAGE_PROBABILITY:
-                coverageProbability = readNumber(value, 'The coverage probability');
-                break;
-
-            case KEY_DISTRIBUTION:
-                if (value.type !== 'int')
-                    throw new ValueError('ERR_UNCERTAINTY_DISTRIBUTION',
-                                         `The probability distribution is ${describe(value)}; it must be an identification.`,
-                                         { clause: '3.4' });
-                distribution = distributionById(toSmallInteger(value.value, 'A probability distribution', 'ERR_UNCERTAINTY_DISTRIBUTION', '3.4'));
-                break;
-
-            case KEY_DEGREES_OF_FREEDOM:
-                degreesOfFreedom = readNumber(value, 'The effective degrees of freedom');
-                break;
-
-            default:
-                // Rejected rather than ignored: an uncertainty this library
-                // only partly understands is not one it should pass on as
-                // though it understood all of it.
+        try {
+            if (key.type !== 'int')
                 throw new ValueError('ERR_UNCERTAINTY_UNKNOWN_KEY',
-                                     `An uncertainty map holds the key ${String(key.value)}, which this version of the specification does not define.`,
+                                     `An uncertainty map has a key that is ${describe(key)}; its keys are small integers.`,
                                      { clause: '3.4' });
 
-        }
+            switch (key.value) {
 
+                case KEY_MAGNITUDE:
+                    magnitude = readNumber(value, 'The uncertainty magnitude');
+                    break;
+
+                case KEY_COVERAGE_FACTOR:
+                    coverageFactor = readNumber(value, 'The coverage factor');
+                    break;
+
+                case KEY_COVERAGE_PROBABILITY:
+                    coverageProbability = readNumber(value, 'The coverage probability');
+                    break;
+
+                case KEY_DISTRIBUTION:
+                    if (value.type !== 'int')
+                        throw new ValueError('ERR_UNCERTAINTY_DISTRIBUTION',
+                                             `The probability distribution is ${describe(value)}; it must be an identification.`,
+                                             { clause: '3.4' });
+                    distribution = distributionById(toSmallInteger(value.value, 'A probability distribution', 'ERR_UNCERTAINTY_DISTRIBUTION', '3.4'));
+                    break;
+
+                case KEY_DEGREES_OF_FREEDOM:
+                    degreesOfFreedom = readNumber(value, 'The effective degrees of freedom');
+                    break;
+
+                default:
+                    // Rejected rather than ignored: an uncertainty this library
+                    // only partly understands is not one it should pass on as
+                    // though it understood all of it.
+                    throw new ValueError('ERR_UNCERTAINTY_UNKNOWN_KEY',
+                                         `An uncertainty map holds the key ${String(key.value)}, which this version of the specification does not define.`,
+                                         { clause: '3.4' });
+
+            }
+        } catch (error) {
+            const invalidKey = error instanceof McborError && error.code === 'ERR_UNCERTAINTY_UNKNOWN_KEY';
+            failAt(error, invalidKey ? key : value, key);
+        }
     }
 
-    if (magnitude === undefined)
-        throw new ValueError('ERR_UNCERTAINTY_NO_MAGNITUDE',
-                             'An uncertainty map has no magnitude, which is the one required key.',
-                             { clause: '3.4' });
+    try {
+        if (magnitude === undefined)
+            throw new ValueError('ERR_UNCERTAINTY_NO_MAGNITUDE',
+                                 'An uncertainty map has no magnitude, which is the one required key.',
+                                 { clause: '3.4' });
 
-    // A map holding nothing but a magnitude says exactly what a bare number
-    // says, and Section 6 does not allow one uncertainty two encodings.
-    if (strict && item.entries.length === 1)
-        throw new ValueError('ERR_UNCERTAINTY_REDUNDANT_MAP',
-                             'An uncertainty map states nothing a bare number could not, which gives the same uncertainty two encodings.',
-                             { clause: '6' });
+        // A map holding nothing but a magnitude says exactly what a bare number
+        // says, and Section 6 does not allow one uncertainty two encodings.
+        if (strict && item.entries.length === 1)
+            throw new ValueError('ERR_UNCERTAINTY_REDUNDANT_MAP',
+                                 'An uncertainty map states nothing a bare number could not, which gives the same uncertainty two encodings.',
+                                 { clause: '6' });
 
-    return uncertainty({
-        magnitude,
-        coverageFactor,
-        coverageProbability,
-        distribution,
-        degreesOfFreedom,
-    });
+        return uncertainty({ magnitude, coverageFactor, coverageProbability, distribution, degreesOfFreedom });
+    } catch (error) {
+        // Field errors point at the value under the corresponding key. A missing
+        // magnitude or a redundant map is a problem with the whole container.
+        const fields: Partial<Record<McborErrorCode, bigint>> = {
+            ERR_UNCERTAINTY_NEGATIVE:           KEY_MAGNITUDE,
+            ERR_UNCERTAINTY_COVERAGE_FACTOR:    KEY_COVERAGE_FACTOR,
+            ERR_UNCERTAINTY_PROBABILITY:        KEY_COVERAGE_PROBABILITY,
+            ERR_UNCERTAINTY_DEGREES_OF_FREEDOM: KEY_DEGREES_OF_FREEDOM,
+        };
+        const entry = item.entries.find(([key]) =>
+            error instanceof McborError && key.type === 'int' && key.value === fields[error.code]);
+        failAt(error, entry?.[1], entry?.[0]);
+    }
 
 }
 

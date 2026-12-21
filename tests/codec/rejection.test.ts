@@ -60,6 +60,7 @@ const ALWAYS: readonly (readonly [hex: string, code: string, why: string])[] = [
     ['D9ACDC8205182D',             'ERR_UNIT_UNKNOWN',   'an identification inside a reserved range'],
     ['D9ACDC82051A00011170',       'ERR_UNIT_ID_OUT_OF_RANGE', 'an identification above 65535'],
     ['D9ACDC820566706172736563',   'ERR_UNIT_UNKNOWN',   'an unknown symbol'],
+    ['D9ACDC820164EFBBBF56',       'ERR_UNIT_UNKNOWN',   '§3.2 U+FEFF followed by V is not the volt'],
     ['D9ACDC8205F5',               'ERR_VALUE_TYPE',     'a unit that is a boolean'],
     ['D9ACDC820580',               'ERR_UNIT_PRODUCT_EMPTY', 'a product with no factors'],
     ['D9ACDC820581810F',           'ERR_VALUE_TYPE',     'a factor of one element, so no exponent'],

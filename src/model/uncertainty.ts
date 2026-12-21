@@ -37,7 +37,8 @@
  */
 
 import { ValueError }                          from '../errors.js';
-import { compareDecimal, divideDecimal, formatDecimal, integer, isNegative, isZero } from './decimal.js';
+import { compareDecimal, divideDecimal, formatDecimal, integer, isNegative, isZero, snapshotDecimal } from './decimal.js';
+import { freezeModel } from './immutable.js';
 import type { DecimalNumber, DecimalFraction, RoundingMode } from './decimal.js';
 
 
@@ -174,7 +175,11 @@ const ONE = integer(1);
  */
 export function uncertainty(options: UncertaintyOptions): Uncertainty {
 
-    const { magnitude, coverageFactor, coverageProbability, degreesOfFreedom } = options;
+    const optional = (value: DecimalNumber | undefined) => value === undefined ? undefined : snapshotDecimal(value);
+    const magnitude           = snapshotDecimal(options.magnitude);
+    const coverageFactor      = optional(options.coverageFactor);
+    const coverageProbability = optional(options.coverageProbability);
+    const degreesOfFreedom    = optional(options.degreesOfFreedom);
 
     if (isNegative(magnitude))
         throw new ValueError('ERR_UNCERTAINTY_NEGATIVE',
@@ -197,13 +202,13 @@ export function uncertainty(options: UncertaintyOptions): Uncertainty {
                              `Effective degrees of freedom of ${formatDecimal(degreesOfFreedom)} are not positive.`,
                              { clause: '3.4' });
 
-    return {
+    return freezeModel({
         magnitude,
         coverageFactor,
         coverageProbability,
         distribution: options.distribution,
         degreesOfFreedom,
-    };
+    });
 
 }
 

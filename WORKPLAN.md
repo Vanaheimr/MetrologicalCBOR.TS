@@ -4,10 +4,10 @@
 
 | | |
 |---|---|
-| Normative input | [spec/README.md](spec/README.md) (CBOR tag 44252, v1.0, 2026-08-14), [spec/IANA-registration.md](spec/IANA-registration.md), [spec/tag-44252-signed-example.md](spec/tag-44252-signed-example.md) |
+| Normative input | [spec.lock.json](spec.lock.json) pins the Whitepapers commit and eight SHA-256 digests. The registry tracks tag 44252, version 1.0 (2026-08-18). |
 | Deliverable | A TypeScript NPM module that parses and writes mCBOR (tag 44252) and converts mCBOR documents from/to JSON, where every metrological value becomes a single string (`"230 V"`) |
 | Project language | English (code, comments, docs, commit messages) |
-| License | Apache-2.0 (matching the Styx reference implementation; note ChargyCore.TS itself is AGPL-3.0 — only its *tooling* is mirrored, no code is reused) |
+| License | Apache-2.0, matching [MetrologicalCBOR.NET](https://github.com/Vanaheimr/MetrologicalCBOR.NET). ChargyCore.TS uses AGPL-3.0. This project mirrors its *tooling* without reusing its code. |
 | Tooling model | [ChargyCore.TS](https://github.com/OpenChargingCloud/ChargyCore.TS): tsup build, Vitest, ESLint flat config, GitHub Actions CI + nightly, scoped public NPM package |
 
 ---
@@ -60,7 +60,7 @@ Each decision is stated with its recommendation; changing one early is cheap, la
 
 Implement a small RFC 8949 subset (ints, bignums tag 2/3, decimal fractions tag 4, text/byte strings, arrays, maps, tags, simple values) with a deterministic writer, instead of depending on `cbor2`/`cbor-x`.
 
-*Why:* legal metrology wants an auditable, pinned supply chain (ChargyCore pins even PDF.js for this reason); deterministic byte control and BigInt decimal fractions are exactly the places where generic libraries take liberties; the required subset is small. The Styx reference implementation made the same call.
+*Why:* legal metrology wants an auditable, pinned supply chain (ChargyCore pins even PDF.js for this reason); deterministic byte control and BigInt decimal fractions are exactly the places where generic libraries take liberties; the required subset is small. The C# reference implementation made the same call.
 *Trade-off:* more code to test → mitigated by golden vectors, property tests and fuzzing (WP7). Adapters for `cbor2`/`cbor-x` users are a post-1.0 backlog item.
 
 ### D2 — Number model: `bigint` mantissa, spelling-preserving
@@ -71,58 +71,57 @@ type DecimalNumber =
   | { kind: 'decimal'; mantissa: bigint; exponent: number }  // wire: tag 4
 ```
 
-The `kind` preserves the wire spelling (`5` vs `4([0, 5])` are both legal; only the first is SHOULD). Exponents are validated integers within configurable bounds (default e.g. |e| ≤ 10 000); mantissa size bounded in bytes. Rendering `1.10` from `(mantissa 110, exponent −2)` is pure string arithmetic — no float ever touches the path.
+The model keeps integer and decimal spellings distinct. A tag 4 reading requires a negative exponent. The model accepts at most 1,000 mantissa digits and an absolute exponent up to 10,000. Rendering `1.10` from mantissa 110 and exponent −2 uses string arithmetic.
 
 ### D3 — Unit model: registry as one data source, wire spelling retained
 
 ```ts
-type UnitRef    = NamedUnitRef | UnitFactor[];
-type NamedUnitRef = { form: 'id'; id: number } | { form: 'symbol'; text: string };
-type UnitFactor = [NamedUnitRef, Exponent];
-type Exponent   = number | { num: number; den: number };   // reduced, den > 0, num ≠ 0
+type UnitRef = NamedUnit | UnitProduct;
 ```
 
-- `src/registry/units.json` is the single source of truth: id, symbol, name, aliases, affine flag, SenML symbol. Code (constants like `Units.Volt`, lookup maps) is generated from it at build time, so spec and code cannot drift.
+See [unit.ts](src/model/unit.ts) for the full types, including the original unit spelling and reduced integer or rational powers.
+
+- `src/registry/units.json` defines the units. Run `npm run generate:registry` after editing it. `npm run verify` checks the generated code without rewriting it.
 - Decoded units remember whether the wire said `04` or `"A"` (and which alias), so *preserve* mode re-encodes byte-identically; *canonical* mode (default for fresh values) emits numeric ids and table symbols per the spec's SHOULDs.
-- `UnitRegistry.registerPrivate(id ≥ 32768, …)` enables the private-use range per instance; unregistered ids stay errors.
+- `UnitRegistry.withPrivateUnits()` extends a registry for IDs 32768..65535. Private identity follows the registration across extensions. Independent registrations remain distinct.
 
 ### D4 — Text format: an own specified grammar (the heart of the JSON mapping)
 
-The string form is not cosmetic — it must be **lossless**: mCBOR → string → mCBOR reproduces the same bytes (in canonical mode). That requires a real grammar, published as [docs/text-format.md](docs/text-format.md) (ABNF + normalization rules + test table), frozen in WP5. Cornerstones:
+[docs/text-format.md](docs/text-format.md) defines canonical text and accepted variants. The text retains measurement resolution. Unit spellings become canonical and an explicit coverage factor equal to one becomes implicit.
 
-- **Canonical output follows the spec's own diagnostic style**: `5.0 mA`, `9.81 m·s⁻²`, `4.5 nV·Hz^-1/2`, `(230.00 ±0.12) V, k=2`. Integer unit exponents render as superscripts, rational ones in caret form, factors joined by U+00B7.
-- **Tolerant input**: ASCII alternatives accepted (`m*s^-2`, `m s^-2`, `um` → µm is **not** accepted — but both micro signs U+00B5/U+03BC are, likewise Ω/Ω U+2126/U+03A9; NFC normalization first). Decimal point only, optional scientific notation (`4.5e-9` ≡ mantissa 45, exponent −10) for extreme scales; digits map exactly to (mantissa, exponent), so trailing zeros survive (`4.500` ≠ `4.5`).
+- **Canonical output** uses caret powers and a middle dot between factors, as in `9.81 m·s^-2` and `4.5 nV·Hz^-1/2`.
+- **Tolerant input** accepts `m*s^-2`, superscript powers and both micro signs. Whitespace alone cannot separate factors. The grammar accepts scientific notation and preserves decimal scale.
 - **Prefix+symbol tokenization**: try the whole token as a registered symbol/alias *first*, then split prefix + symbol. This resolves `cd` (candela, not centi-day), `min`, `Pa`, `Wh`, `mol`, `kat`; `kg` correctly becomes kilo+gram (there is no `kg` in the registry — spec's mass note). Case-sensitive throughout (`t` tonne vs `T` tesla). The full ambiguity table becomes a fixture test. Known oddity to document: `dB` parses as deci-byte, since the bel is not registered.
-- **Prefix rendering rule**: fold the prefix into the symbol only where that is SI-correct — single named units with implicit exponent 1 (`mA`, `kWh`, `m°C`). For `m²`, `m³` and products whose first factor's exponent ≠ 1, folding would lie (`km²` ≠ 10³ m²); render `5×10³ m²` instead (input accepts both `×10³` and `e3` spellings).
-- **Uncertainty**: `(value ±U) unit` core form; extensions in reported order: `, k=2`, `, p=0.95`, `, dist=normal|rectangular|triangular|u-shape|t`, `, ν=45` (`nu=45` accepted as ASCII input). Exact token set fixed in the grammar doc.
-- **Dimensionless (unit `one`)**: rendered as the bare number; a bare number parses back to unit 1. Percent, permille, ppm render with their symbols.
+- **Prefix rendering** folds the prefix onto the leading unit only at power one and only if parsing would recover the same unit and prefix. Otherwise the renderer writes an explicit scale such as `5×10^3 m^2`.
+- **Uncertainty** uses `(value ±U) unit` with optional `k`, `p`, `dist` and `ν` fields. `nu` is the ASCII spelling.
+- **Dimensionless** readings explicitly name unit `1`. A bare numeric string stays text during automatic reading detection.
 
 ### D5 — JSON conversion: RFC 8949 §6 as base profile + mCBOR extension
 
 Two layers:
 
-1. **Value level** — always available: `value.toString()`, `MetrologicalValue.parse(text)`, and `toJSON()` returning the string, so `JSON.stringify` does the right thing out of the box.
+1. **Value level** uses `formatMetrologicalValue` and `parseMetrologicalValue`.
 2. **Document level** — `mcborToJson(bytes, options)` / `jsonToMcbor(json, options)` walking whole documents:
 
 | CBOR item | JSON (default) |
 |---|---|
 | tag 44252 | **string** in the text format (`"1234.567 kWh …"`) |
-| map | object (non-text keys: error by default; option `stringifyKeys`) |
+| map | object, non-text keys require `mapKeys: 'stringify'` and a supported key type |
 | array | array |
 | text string | string |
-| integer | number if \|n\| ≤ 2⁵³−1, else string (option `numbers: 'string'` forces strings everywhere) |
-| float (outside tag content) | number; NaN/±Inf → string (option) |
+| integer | safe integer or `ERR_JSON_PRECISION`. Use `bigIntegers: 'string'` for larger values |
+| float (outside tag content) | finite number, or reject with `floats: 'error'` |
 | byte string | base64url string (option: hex) |
-| tag 0/1 | ISO 8601 string |
+| tag 0/1 | the wrapped text or number in the tree API. The text API converts epoch times to UTC |
 | true/false/null | native |
 | other tags/simple values | error by default; hook `onUnknownTag` |
 
-**JSON → mCBOR**: strings are try-parsed against the strict grammar; a full match becomes tag 44252, everything else stays a string. Because the grammar is anchored and strict, false positives are rare but possible (`"1 h"` as prose) — therefore `paths: include/exclude` (JSON-Pointer) overrides, and a `mode: 'schema-only'` for callers that want zero guessing. Documented round-trip guarantee: mCBOR → JSON → mCBOR is byte-identical for documents within this profile (given canonical encoding and no adversarial look-alike strings).
+**JSON → mCBOR** preserves strings by default (`readings: 'none'`). Opt in with `readings: 'auto'` or a predicate receiving the string and its path. Use `jsonTextToMcbor` and `mcborToJsonText` for exact numeric tokens.
 
 ### D6 — Encode/decode modes
 
-- **Encode**: `canonical` (default — numeric ids, prefix 0 omitted unless uncertainty follows, deterministic bytes) and `preserve` (re-emit exactly what was decoded, for audit round-trips).
-- **Decode**: `strict` (default — additionally rejects non-canonical spellings the spec discourages: one-element unit arrays with exponent 1, unreduced rational exponents are *reduced but flagged*, floats anywhere in tag content, duplicate/unsorted map keys, indefinite lengths) and `lenient` (accepts discouraged-but-well-formed input, still rejects every hard MUST violation).
+- **Encode** uses numeric IDs by default. `{ units: 'preserve' }` retains the spelling of decoded units. Verify signatures over the original bytes.
+- **Decode** uses strict CBOR and tag checks by default for `decodeMetrologicalValue`. Permissive mode normalizes redundant representations. Both JSON output APIs default to permissive decoding and support independent `strict` and `cbor.strict` options.
 
 ### D7 — Comparison
 
@@ -130,7 +129,7 @@ Two layers:
 
 ### D8 — Error model with spec traceability
 
-One `McborError` hierarchy with stable machine-readable codes (`ERR_VALUE_FLOAT`, `ERR_UNIT_UNKNOWN`, `ERR_PREFIX_INVALID`, `ERR_UNCERTAINTY_NEGATIVE`, …). Every code carries the spec clause it enforces; the WP7 conformance matrix maps clause → code → test id. This is the auditable story a legal-metrology library needs.
+`McborError` carries a stable code and, where applicable, the specification, clause, source byte offset, CBOR path and JSON Pointer. The [matrix](docs/conformance.md) links the rules to implementation and tests. `npm run report:conformance` produces local JSON evidence.
 
 ---
 
@@ -150,36 +149,14 @@ MetrologicalCBOR.TS/
 │  └─ vectors/       # golden vectors (spec §5), worked-example bytes, negative-case corpus
 ├─ docs/             # text-format.md (grammar), conformance.md (matrix), typedoc output
 ├─ examples/         # usage snippets; optional COSE verification demo (dev-only deps)
-├─ spec/             # the normative specification (already present)
+├─ spec.lock.json    # upstream commit and SHA-256 digests
+├─ spec/             # ignored snapshot installed by npm run fetch:spec
 └─ .github/workflows # ci.yml, nightly.yml, tag.yml
 ```
 
-### Public API sketch
+### Public API
 
-```ts
-import { MetrologicalValue, Units, SIPrefix, mcborToJson, jsonToMcbor } from '@vanaheimr/metrological-cbor';
-
-// construct → encode
-const v = MetrologicalValue.of({
-  value:       { mantissa: 110n, exponent: -2 },   // "1.10"
-  unit:        Units.WattHour,
-  prefix:      SIPrefix.Kilo,
-  uncertainty: { magnitude: { mantissa: 12n, exponent: -1 }, k: 2, probability: '0.95', distribution: 'normal' },
-});
-const bytes = v.encode();                          // deterministic, signable
-
-// decode → text
-const w = MetrologicalValue.decode(bytes);         // throws typed McborError on any MUST violation
-w.toString();                                      // "(1.10 ±1.2) kWh, k=2, p=0.95, dist=normal"
-JSON.stringify({ energy: w });                     // {"energy":"(1.10 ±1.2) kWh, …"}  via toJSON()
-
-// text → value
-MetrologicalValue.parse('230 V').encode();         // D9 ACDC 82 18E6 05
-
-// whole documents
-const json  = mcborToJson(cborBytes);              // metrological values become strings
-const cbor2 = jsonToMcbor(json);                   // strings matching the grammar become tag 44252
-```
+See [README.md](README.md) for the current API and [examples/](examples/) for the programs exercised by the test suite.
 
 ---
 
@@ -190,9 +167,9 @@ Estimates are focused person-days for one senior TypeScript developer, including
 ### WP0 — Project scaffolding (1–2 d) — **done 2026-08-18**
 
 - `git init`, Apache-2.0 `LICENSE` + `NOTICE`, SPDX headers policy, `README` skeleton, `CONTRIBUTING`, `SECURITY`, `CODE_OF_CONDUCT`, `CHANGELOG` (keep-a-changelog).
-- `package.json` (`@vanaheimr/metrological-cbor`, `type: module`, dual `exports`, `files`, `engines: node >= 20`, `publishConfig: { access: public, provenance: true }`), `tsconfig` strict, tsup (ESM + CJS + `.d.ts`), Vitest, ESLint flat config — all mirroring ChargyCore.TS.
-- CI workflow: typecheck + lint + test on Node 20/22/24 + bundle smoke test; nightly workflow; release workflow (publish on tag, npm provenance).
-- *Both of the above were revised after WP8.* `provenance` is gone from `publishConfig` and the release workflow with it: an npm automation token is a bearer secret that bypasses two-factor authentication by design, which is what makes it work unattended and what makes it worth stealing. Publishing is a hand operation with MFA, no credential that can publish lives in this repository, and `.github/workflows/tag.yml` verifies a tagged commit without being able to release it. The cost is npm provenance, which is real and is argued in [docs/releasing.md](docs/releasing.md).
+- `package.json` declares the scoped public package, dual exports and Node.js ≥ 24.11.0. TypeScript, ESLint, Vitest and tsup check and build it.
+- CI verifies Node.js 24 and 26 and runs bundle and package checks. The tag job verifies a bare checkout and the locked snapshot before uploading the report.
+- Publishing remains a manual operation with MFA. See [docs/releasing.md](docs/releasing.md).
 - **Acceptance:** met. `npm run verify` green; `npm pack` yields 21 files — `dist/`, `README`, `LICENSE`, `NOTICE`, `CHANGELOG`, `package.json`, no sources — and the tarball imports cleanly in both ESM and CommonJS.
 - *Deviation from plan:* type declarations are emitted by `tsc --emitDeclarationOnly` (`build:types`) rather than by tsup's DTS bundler, which injects the `baseUrl` option that TypeScript 6 rejects. This matches ChargyCore.TS, which splits `build:js` and `build:types` for its own reasons.
 
@@ -202,7 +179,7 @@ Estimates are focused person-days for one senior TypeScript developer, including
 - `src/registry/units.json` authored strictly from the §4 *table*: **50 units** (the plan's estimate of 48 was low), aliases, affine flag, SenML symbols, identification ranges. `scripts/generate-registry.ts` validates it and emits `src/registry/units.generated.ts`; `npm run check:registry` fails CI if the two drift.
 - **Acceptance:** met. `tests/registry/specification.test.ts` parses `spec/README.md` and compares it with the registry in **both** directions — table rows, alias list, affine marker, SenML paragraph, percent reference, mass note, and the unit-factor examples of §3.2/3.3 — so neither document nor data file can move without the other. 137 tests pass with the spec present.
 - The upstream specification at [OpenChargingTechnology/Whitepapers/MetrologicalCBOR](https://github.com/OpenChargingTechnology/Whitepapers/tree/master/MetrologicalCBOR) already carries all four errata; `spec/` is now synced to that copy (revision 1.0, 2026-08-18) and the registry records which revision it was transcribed from. Nothing left to file upstream.
-- `spec/` is git-ignored, so a fresh checkout has none. `npm run fetch:spec` downloads it from the public whitepaper repository, and CI runs that before the tests — with `continue-on-error` so a network failure never blocks a pull request, and without it in the nightly workflow, so a persistent problem surfaces within a day. Absent the spec the suite skips (42 pass, 22 skip, 0 fail) rather than breaking.
+- `npm run fetch:spec` installs the locked snapshot into ignored `spec/`. CI tolerates an unavailable download on pull requests. The nightly and tag workflows require the pinned inputs. A partially installed or modified snapshot fails verification.
 - *Closed 2026-08-18:* the decoder questions A5/A6 were decided normatively upstream (specification §3.2: both rejected) — see Appendix A.
 
 ### WP2 — CBOR core (4–6 d) — **done 2026-08-18**
@@ -277,30 +254,30 @@ Each of these was found by a generated reading, not by review, and each was a *r
 
 - **`m³` with exponent −1 rendered as `m³⁻¹`**, whose two superscript runs merge into `3-1`. Worse, `Number.parseInt('3-1')` returns 3 without complaint, so the reading came back as the metre cubed. The superscript digits are now validated before being parsed, and a symbol that already ends in a superscript takes the caret form.
 - **The day at prefix centi folded into `cd`**, which is the candela. The renderer now asks the parser's own resolver whether its output reads back as the same unit before folding anything — checking rather than reasoning about which collisions exist.
-- **The metre at the third power rendered as `m³`**, which is the *registered* cubic metre and a different unit. Symbol plus superscript is now checked against the registry, and gives way to `m^3`.
+- **The metre at the third power rendered as `m³`**, which is the *registered* cubic metre and a different unit. The renderer now writes caret exponents, so this product is `m^3`.
 
 The first of these appeared only after 100 000 cases. In response the suite gained a **deterministic** sweep — every unit against every prefix, every whole power and a set of rational ones, in both spellings — because these collisions are structured rather than random, and a defect found one run in fifty is a defect that ships.
 
 **Design decisions taken here**
 
 - **The uncertainty lost its `form` field.** A map holding only a magnitude says exactly what a bare number says; §6 does not allow one uncertainty two encodings, so the form is derived rather than chosen and a strict decoder rejects the redundant map. The text format is what surfaced this: it had no way to spell the difference, which was the clue that there was no difference to spell.
-- **`5e2` and `500` are different readings**, and the text says so. A decimal fraction with a non-negative exponent takes scientific form, because the positional spelling would read back as a plain integer and claim a finer resolution than the instrument reported.
-- **A prefix that cannot be folded becomes `×10ⁿ`**, which is a part of the reading rather than of the number — `5×10³ m²` and `5e3 m²` are different readings and both are expressible.
-- **`ν=` is accepted but `nu=` is written**, one homoglyph fewer than the plan proposed.
+- **Scientific notation** with no remaining decimal places becomes an integer. Both `5e2` and `500` denote the integer 500.
+- **An explicit scale** preserves a prefix that cannot be folded. For example, `5×10^3 m²` retains a prefix while `5e3 m²` denotes the unprefixed integer 5000.
+- **Degrees of freedom** use `ν=` in canonical text and `nu=` in ASCII.
 
 *Deviation from plan:* the renderer and parser are free functions rather than `MetrologicalValue.toString()` / `.parse()`, for the same layering reason as WP4 — a model that formats itself has to know the format.
 
 ### WP6 — JSON document conversion (2–3 d) — **done 2026-08-18, released as v0.3.0**
 
-- `mcborToJson` / `jsonToMcbor` per the D5 table, options (`numbers`, `bytes`, `paths`, `mode`, `onUnknownTag`).
+- `mcborToJson` / `jsonToMcbor` per the D5 table, options (`bigIntegers`, `bytes`, `readings`, `mapKeys`, `onUnknownTag`).
 - **Acceptance:** met. The worked-example meter payload converts to the expected JSON object with the energy as one string; the profile round-trips byte-identically over 60 000 generated documents; the edge cases (big integers, byte strings, floats, dates, non-text keys, unknown tags) and the `"1 h"` hazard are each tested. 1003 tests, coverage 97.2 % of statements.
 
 **Decisions taken here**
 
 - **Only metrological values become strings** (the maintainer's decision); everything else takes the JSON form it ordinarily would. That is also the cleaner division: a reading is what JSON cannot express, while a timestamp or an identification is a string in JSON anyway.
 - **An integer beyond ±(2^53 − 1) is refused, not rounded.** A nanosecond timestamp passes it, so this is not exotic, and the nearest double is a different number. `bigIntegers: 'string'` carries the digits, one-way.
-- **The round-trip guarantee is stated narrowly and honestly.** Readings, text, safe integers, booleans, nulls, arrays and text-keyed maps come back byte-identical; byte strings, floats, dates and big integers are one-way because JSON has no room for what distinguished them. Each is an error or an option, never a silent conversion.
-- **`readings` defaults to `'auto'`**, which is what makes the round trip work without configuration. Its hazard is named in the code, the tests and the README rather than hidden: a prose field holding `"1 h"` becomes one hour, and a predicate is the answer for an application with a schema. *This was open question 3, decided by default rather than by the maintainer — it is cheap to change.*
+- Text and JSON preserve measurement scale. Section 2.5 omits a coverage factor equal to one. Use the original CBOR bytes to verify signatures.
+- **`readings` defaults to `'none'`** since 2026-08-22. Use `'auto'` for the specified profile or a schema predicate to avoid treating prose such as `"1 h"` as a measurement.
 - Where a predicate says a string is a reading and it does not parse, that is an **error** rather than a fallback to text: the caller asserted it, and failing quietly would lose a measurement.
 
 **Finding**
@@ -312,7 +289,7 @@ The first of these appeared only after 100 000 cases. In response the suite gain
 - Property-based testing (fast-check) across all three representations; structured fuzzing of the decoder (mutated golden vectors, random byte soup) — decoder must throw typed errors, never crash, hang, or return garbage.
 - Resource-bound tests (giant exponents, megabyte bignums, deep nesting) against the limits config.
 - [docs/conformance.md](docs/conformance.md): every normative clause → implementation site → test id; gaps drive follow-up work.
-- **Acceptance:** met. The matrix is written and has no open MUSTs; the nightly workflow runs the corpus at 200 000 cases per property; `src/codec/` and `src/text/` are at **100 % of statements and branches**, and the library at 99.8 % / 99.5 %. 1130 tests.
+- **Acceptance:** met. Nightly fuzzing runs 200,000 cases per property. The current [conformance matrix](docs/conformance.md) records measured coverage and the four V8 exclusions.
 
 **How the fuzzing was made to bite**
 
@@ -383,7 +360,7 @@ The three key identifiers are recomputed as well, as RFC 9679 thumbprints over t
 
   **What changed here.** `assertStable` no longer calls a repeating failure a counterexample. It repeats the computation, says so, and then says what that does and does not mean — because "it fails the same way twice" was read as "the input is the cause", and it is not: a poisoned cache repeats just as faithfully as a real defect. The remedy is one line long — replay the input in a fresh process — and it was never printed. On a failure the property now also asks the platform directly and says `THE PLATFORM LOST IT` where `JSON.parse` did not return what `JSON.stringify` wrote, which is conclusive when it fires; a clean answer does not clear the platform, because the cache is poisoned per shape and that check runs after the fact.
 
-  A nightly job runs the reproducer on Node 20, 22, 24 and latest and **reports rather than fails**, since there is nothing here to fix. It exists to answer the two questions one machine could not: which versions carry this, and when it goes away again. Its first run answered the first — `ubuntu-latest` x64, a fresh process per version:
+  A nightly job runs the reproducer on Node 24, 26 and latest and **reports rather than fails**, since there is nothing here to fix. It exists to answer the two questions one machine could not: which versions carry this, and when it goes away again. Its first run answered the first — `ubuntu-latest` x64, a fresh process per version:
 
   | Node | V8 | result |
   |---|---|---|
@@ -477,7 +454,7 @@ WP2 and WP1 can run in parallel; WP5's grammar document can be drafted in parall
 | Robustness | structured fuzzing, resource-bound tests | mutated vectors + random input, nightly |
 | Interop | walk + convert the signed record; COSE demo in examples | tag-44252-signed-example.md |
 
-CI matrix: Node 20/22/24; bundle smoke test in a headless browser (Vitest browser mode, as in ChargyCore.TS). Nightly runs the fuzz corpus and dependency audit.
+CI tests Node.js 24 and 26 and loads the bundle in an isolated VM without Node globals. Nightly verification resolves development dependencies independently of the lockfile. The coverage, audit and fuzz jobs use `npm ci`. All fast-check suites share `MCBOR_PROPERTY_SEED`.
 
 ---
 
@@ -486,11 +463,11 @@ CI matrix: Node 20/22/24; bundle smoke test in a headless browser (Vitest browse
 | Aspect | ChargyCore.TS | This project |
 |---|---|---|
 | Build | tsup, dual browser/node dist | tsup for **ESM/CJS**, `tsc --emitDeclarationOnly` for `.d.ts` (no environment-specific code needed) |
-| Tests | Vitest (node/browser/bundle configs) | same |
+| Tests | Vitest (node/browser/bundle configs) | Vitest under Node.js with an isolated bundle check |
 | Lint | ESLint flat config, typecheck script | same |
 | CI | GitHub Actions CI + nightly | same, plus a tag workflow that **verifies and cannot publish**: npm is a hand operation with MFA, and no publishing credential exists in the repository |
 | Package | `@open-charging-cloud/chargy-core`, public scoped | `@vanaheimr/metrological-cbor`, public scoped |
-| Engines | Node ≥ 22.13 | Node ≥ 20 (pure data library; BigInt needs only ES2020) — CI tests 20/22/24 |
+| Engines | Node ≥ 22.13 | Node ≥ 24.11.0 — CI tests 24/26 |
 | Runtime deps | pinned, minimal | **zero** |
 | License | AGPL-3.0-only | **Apache-2.0** + NOTICE + SPDX headers |
 
@@ -522,11 +499,11 @@ Total ≈ **24–36 focused person-days** (the table shows mid-range). Calendar 
 |---|---|---|
 | Tag 44252 taken at IANA before registration | number change | **closed:** registered 2026-08-19, the only assignment between 43002 and 49999. The insurance — the number in exactly one constant — was never called on, and is now just where the number lives |
 | Spec-internal id contradictions propagate into code | wrong wire data — worst case for metrology | **closed:** errata corrected upstream and locally; registry generated from one validated data file; a test fetched into CI parses the spec and compares both directions |
-| Text grammar ambiguities (`dB` → deci-byte; prose strings that parse as values) | silent misinterpretation | unit-symbol-first tokenization, strict anchored grammar, ambiguity fixture table, `paths`/`schema-only` escape hatches, documented pitfalls |
-| Unicode homoglyphs (µ/μ, Ω/Ω) and superscripts | parse failures or duplicated spellings | NFC + explicit homoglyph normalization in the grammar, fixture-tested |
+| Unicode homoglyphs | silent changes in spelling | NFC normalization and explicit handling of both micro signs |
+| Text grammar ambiguities | silent misinterpretation | whole-symbol lookup, anchored grammar, registration checks and opt-in reading detection |
 | Float leakage (JS ecosystem habit) | resolution loss — spec violation | **mitigated:** `bigint` end to end; the ESLint ban on `Number`, `parseFloat` and `Math` in `model/`/`codec/`/`text/` is in place and verified to fire; property tests compare exact strings |
-| JSON consumers mangling big numbers | data corruption outside our API | numbers > 2⁵³−1 become strings by default; documented |
-| Own CBOR core bugs | correctness | **closed:** RFC 8949 Appendix A vectors, the worked example end to end, every one- and two-byte input enumerated rather than sampled, and 200 000 mutated-and-random cases per property in the nightly run; 100 % branch coverage on `codec/` and `text/`, 99.5 % overall with three named unreachable guards |
+| JSON consumers mangling big numbers | data corruption outside our API | reject unsafe integer inputs, offer exact JSON text APIs and optional `bigIntegers: 'string'` for output |
+| CBOR core bugs | correctness | RFC 8949 Appendix A vectors, worked examples, exhaustive short inputs, nightly fuzzing and [coverage checks](docs/conformance.md) |
 | A defect that only a signature would reveal | a signed document that no longer verifies | **mitigated:** the strict decoder's accepted set and its encodable set are asserted to be the same set, over mutated golden vectors. This is what caught the unreduced rational exponent in WP7 |
 | A green `verify` that means different things in different places | a defect that surfaces only at release, which is the worst moment it has | **mitigated after it happened three times in WP8:** `npm run verify` is the one definition and the CI job runs it rather than restating its parts; a CI job runs it on a bare clone with no specification fetched, which nothing exercised before; the one check that cannot join it — the examples, which need a dependency the library refuses to have — is named in [docs/releasing.md](docs/releasing.md) as a step before the tag |
 
@@ -534,10 +511,10 @@ Total ≈ **24–36 focused person-days** (the table shows mid-range). Calendar 
 
 ## 10. Open questions for the maintainer
 
-1. **NPM package name/scope** — **decided 2026-08-18: `@vanaheimr/metrological-cbor`** (the scope is available; it matches the repository's own namespace and the Styx reference implementation, rather than the application scope ChargyCore uses).
+1. **NPM package name/scope** — **decided 2026-08-18: `@vanaheimr/metrological-cbor`** (the scope is available; it matches the repository's own namespace and the C# reference implementation, rather than the application scope ChargyCore uses).
 2. **JSON profile default** — **decided 2026-08-18: only metrological values become strings**, everything else takes its ordinary JSON form.
 3. **JSON → mCBOR detection default** — **decided 2026-08-22: `'none'`.** The default now guesses nothing: a string is a string until the caller names which strings are readings, by `'auto'` or by a predicate. The argument for `'auto'` was that the round trip then works without configuration; the argument against it is that it put the risk on the party who had not chosen, and the failure it risks is the invisible kind — a prose field holding `"1 h"` becomes a perfectly well-formed reading of something nobody measured, and nothing downstream can tell. What the flip cost was measured rather than guessed: **27 tests across five files**, among them the specification's own document vectors (`meter-reading-sorted`, `transaction-record-sorted`, `nested-reading`, which are marked `roundtrip: true`) and the conformance runner, which called `jsonTextToMcbor(jsonText)` bare and would have compared C#'s conversion against this library declining to perform one. All of them now say `readings: 'auto'` where they mean the conversion metrological-text.md Section 3 describes — which is the point: the conversion is a thing a caller asks for, and asking is visible in the source. This is a breaking change, and backwards compatibility was explicitly not a constraint at this stage of the project.
-4. **Decoder strictness default** — **decided 2026-08-18: strict on, lenient opt-in.** Strict rejects five discouraged-but-well-formed spellings (`4([0,5])`, `[v, u, 0]` without uncertainty, one-element unit arrays, an uncertainty map stating only a magnitude, and — added in WP7 — a rational exponent not in lowest terms). Each is a second way of writing something the format can already write, which §6 does not permit; lenient mode reads and normalises all five, which is what the specification requires of a decoder. Listed with their reasons in [docs/conformance.md](docs/conformance.md) §9. **Fed back, and closed on 2026-08-18** — the gap was that §3.2 told encoders what to write and decoders what to reduce, and said nothing about what a decoder should *refuse*, which is what let the unreduced exponent through for three work packages. It says it now, in the words the gap was about: *"decoders MUST reject them rather than reduce them — a reading has one encoding, and a signed document must not change its bytes on the way through a decoder"*, and beside it *"Decoders MUST reject `[[unit, 1]]`"*; §3.3 does the same for a `prefix` of `0` written without an uncertainty. Three of the five strict-mode refusals therefore rest on an explicit *decoders MUST reject* rather than on this project's reading, and a fourth — the decimal fraction with a non-negative exponent — rests on §3.1 making that encoding invalid at all. **The fifth followed on 2026-08-21**, and only because writing "the fifth does not" here made someone measure it: an uncertainty map stating only a magnitude was refused on an inference, and §6's list of value-level rules named §3.1 to §3.3 and stopped, so it did not even rest on §6. This library refused it and Styx accepted it — an unsurveyed divergence, invisible because a rule nobody had written cannot have a vector. §3.4 now carries the sentence, §6's list carries §3.4, the annex carries `uncertainty-map-only-magnitude`, and Styx refuses it. **Nothing in strict mode is an inference any more.**
+4. **Decoder strictness default** — **decided 2026-08-18: strict on, lenient opt-in.** Strict rejects five discouraged-but-well-formed spellings (`4([0,5])`, `[v, u, 0]` without uncertainty, one-element unit arrays, an uncertainty map stating only a magnitude, and — added in WP7 — a rational exponent not in lowest terms). Each is a second way of writing something the format can already write, which §6 does not permit; lenient mode reads and normalises all five, which is what the specification requires of a decoder. Listed with their reasons in [docs/conformance.md](docs/conformance.md) §9. **Fed back, and closed on 2026-08-18** — the gap was that §3.2 told encoders what to write and decoders what to reduce, and said nothing about what a decoder should *refuse*, which is what let the unreduced exponent through for three work packages. It says it now, in the words the gap was about: *"decoders MUST reject them rather than reduce them — a reading has one encoding, and a signed document must not change its bytes on the way through a decoder"*, and beside it *"Decoders MUST reject `[[unit, 1]]`"*; §3.3 does the same for a `prefix` of `0` written without an uncertainty. Three of the five strict-mode refusals therefore rest on an explicit *decoders MUST reject* rather than on this project's reading, and a fourth — the decimal fraction with a non-negative exponent — rests on §3.1 making that encoding invalid at all. **The fifth followed on 2026-08-21**, and only because writing "the fifth does not" here made someone measure it: an uncertainty map stating only a magnitude was refused on an inference, and §6's list of value-level rules named §3.1 to §3.3 and stopped, so it did not even rest on §6. This library refused it and the C# implementation accepted it — an unsurveyed divergence, invisible because a rule nobody had written cannot have a vector. §3.4 now carries the sentence, §6's list carries §3.4, the annex carries `uncertainty-map-only-magnitude`, and the C# implementation refuses it. **Nothing in strict mode is an inference any more.**
 5. **Uncertainty text syntax** — **closed 2026-08-18: adopted upstream, verbatim.** The extension tokens beyond the spec's own `, k=2` (`p=`, `dist=`, `ν=`) were this project's invention, and are now normative in the grammar of `metrological-text.md` §2.1, together with the input tolerances argued for here — `nu=` for `ν=`, `t` for `student-t`. A worked reading in that document reads `(230.00 ±0.12) V, k=2, p=0.95, dist=normal, ν=45`. What was a local dialect invented to have something to render is the specification's recommended display form, and the conformance suite executes it from there rather than from here.
 6. **COSE demo in `examples/`** — **decided 2026-08-18: worth it.** All four signatures over the worked record verify, and the station's is reproduced byte for byte by re-signing the structure this library builds. The dependency lives in `examples/package.json`, so the library's own tree stays empty and a root `npm ci` never installs it.
 7. **Specification comparison in CI** — **decided 2026-08-18:** `npm run fetch:spec` pulls the document from the public whitepaper repository, so CI enforces the comparison without the specification being committed here.

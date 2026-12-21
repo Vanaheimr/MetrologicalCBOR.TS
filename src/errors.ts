@@ -15,6 +15,9 @@
  * limitations under the License.
  */
 
+import { diagnostic } from './cbor/diagnostic.js';
+import type { CborPath } from './cbor/walk.js';
+
 /**
  * Machine-readable error codes.
  *
@@ -39,7 +42,7 @@ export type McborErrorCode =
     /** A private-use registration outside 32768..65535. Specification Section 4. */
     | 'ERR_UNIT_ID_NOT_PRIVATE_USE'
 
-    /** A private-use registration whose identification or symbol is already taken. */
+    /** A duplicate private identification, a conflicting spelling or an invalid text token. */
     | 'ERR_REGISTRY_CONFLICT'
 
     /** The input ended in the middle of a data item. RFC 8949, Section 5.1. */
@@ -104,7 +107,7 @@ export type McborErrorCode =
     /** A map key that is not text, which a JSON object cannot hold. */
     | 'ERR_JSON_KEY'
 
-    /** An integer JSON cannot hold exactly. */
+    /** An unsafe JavaScript integer or a JSON number beyond the configured precision limits. */
     | 'ERR_JSON_PRECISION'
 
     /** A JSON value with no CBOR counterpart. */
@@ -192,6 +195,14 @@ export interface McborErrorOptions extends ErrorOptions {
      * The section of the specification this error enforces, for example `'3.1'`.
      */
     readonly clause?: string;
+    /** Document containing the clause. */
+    readonly specification?: string;
+    /** Zero-based source byte offset, when available. */
+    readonly offset?: number;
+    /** Steps from the outer CBOR item to the failing item. */
+    readonly cborPath?: CborPath;
+    /** RFC 6901 location in the JSON document. */
+    readonly jsonPointer?: string;
 
 }
 
@@ -214,6 +225,34 @@ export class McborError extends Error {
     /** The section of the specification this error enforces, if it maps to one. */
     readonly clause: string | undefined;
 
+    /** Document containing the clause, when a rule applies. */
+    readonly specification: string | undefined;
+
+    /** Zero-based byte offset in CBOR or UTF-8 JSON text. Trees may lack a source. */
+    readonly offset: number | undefined;
+
+    /** Relative to the input document, with the same segments as walk(). */
+    readonly cborPath: CborPath | undefined;
+
+    /** RFC 6901 pointer. An empty string identifies the JSON root. */
+    readonly jsonPointer: string | undefined;
+
+    /** JSON-safe report. Tags use decimal strings and keys use CBOR diagnostic notation. */
+    toJSON() {
+        return {
+            name: this.name, code: this.code, message: this.message,
+            specification: this.specification, clause: this.clause, offset: this.offset,
+            jsonPointer: this.jsonPointer,
+            cborPath: this.cborPath?.map(step => {
+                switch (step.kind) {
+                    case 'index': return step;
+                    case 'tag':   return { kind: step.kind, tag: step.tag.toString() };
+                    case 'key':   return { kind: step.kind, key: diagnostic(step.key) };
+                }
+            }),
+        };
+    }
+
     constructor(code:     McborErrorCode,
                 message:  string,
                 options?: McborErrorOptions)
@@ -221,6 +260,12 @@ export class McborError extends Error {
         super(message, options);
         this.code   = code;
         this.clause = options?.clause;
+        this.offset = options?.offset;
+        this.cborPath = options?.cborPath;
+        this.jsonPointer = options?.jsonPointer;
+        this.specification = options?.specification ?? (this.clause === undefined ? undefined
+            : code.startsWith('ERR_CBOR_') && code !== 'ERR_CBOR_LIMIT_EXCEEDED' ? 'RFC 8949'
+            : code === 'ERR_TEXT_SYNTAX' ? 'metrological-text.md' : 'Metrological CBOR');
     }
 
 }
@@ -259,18 +304,14 @@ export class CborError extends McborError {
 
     override readonly name: string = 'CborError';
 
-    /** The byte offset the fault was detected at, where one applies. */
-    readonly offset: number | undefined;
-
     constructor(code:     McborErrorCode,
                 message:  string,
-                options?: McborErrorOptions & { readonly offset?: number })
+                options?: McborErrorOptions)
     {
         super(code, options?.offset === undefined
                         ? message
                         : `${message} (at byte ${String(options.offset)})`,
               options);
-        this.offset = options?.offset;
     }
 
 }

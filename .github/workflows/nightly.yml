@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ['20', '22', '24', 'latest']
+        node: ['24', '26', 'latest']
 
     steps:
       - uses: actions/checkout@v7
@@ -28,9 +28,9 @@ jobs:
       - name: Install dependencies without the lock file
         # Catches breakage introduced by new releases of our development
         # dependencies before it reaches a pull request.
-        run: npm install
+        run: npm install --package-lock=false
 
-      - name: Fetch the specification
+      - name: Fetch the pinned specification
         # Deliberately not continue-on-error, unlike CI: this is the run that
         # guarantees the registry is actually compared against the
         # specification rather than silently skipped.
@@ -51,7 +51,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ['20', '22', '24', 'latest']
+        node: ['24', '26', 'latest']
 
     steps:
       - uses: actions/checkout@v7
@@ -70,7 +70,7 @@ jobs:
       #
       # Both are answered. V8 fixed it on main on 2026-09-17 (93cd21e, crbug
       # 521080746), the backport reached the 24 line, and on 2026-11-01 every
-      # version in this matrix - 20, 22, 24 and latest - read every escaped key
+      # version tested at the time read every escaped key
       # back. The job stays as a regression guard: a hit now means the fix came
       # undone, which is a different and more interesting report than the one
       # it was built for.
@@ -95,9 +95,11 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
       - run: npm ci
+      - run: npm run fetch:spec
+      - run: npm run build
       - run: npm run test:coverage
         env:
           MCBOR_PROPERTY_SEED: ${{ github.run_number }}
@@ -117,7 +119,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
       - run: npm ci
 
@@ -128,6 +130,7 @@ jobs:
         # what it can afford; this is the run nobody is waiting for.
         env:
           MCBOR_FUZZ_RUNS: '200000'
+          MCBOR_PROPERTY_SEED: ${{ github.run_number }}
         run: npx vitest run tests/fuzz --reporter=dot
 
   audit:
@@ -138,7 +141,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
       - run: npm ci
       - name: Audit the dependency tree

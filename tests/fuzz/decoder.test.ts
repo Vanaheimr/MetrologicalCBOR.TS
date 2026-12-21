@@ -27,7 +27,8 @@
  * A third outcome is a defect, and {@link outcome} re-throws it as itself.
  */
 
-import fc                        from 'fast-check';
+import { seeded } from '../support/stability.js';
+import * as fc from 'fast-check';
 import { describe, expect, it }  from 'vitest';
 
 import { bytesToHex }            from '../../src/cbor/hex.js';
@@ -50,12 +51,12 @@ describe('the fuzzer itself', () => {
     // 4.4 %) rather than targets, so that ordinary variation does not trip
     // them and a corpus gone wrong still does.
 
-    it('gets past the CBOR reader often enough to be testing it', () => {
-        expect(acceptanceRate(mutated(), bytes => decode(bytes))).toBeGreaterThan(0.08);
+    it('gets past the CBOR reader often enough to be testing it', async () => {
+        expect(await acceptanceRate(mutated(), bytes => decode(bytes))).toBeGreaterThan(0.08);
     });
 
-    it('gets past the codec often enough to be testing it', () => {
-        expect(acceptanceRate(mutatedReading(), bytes => decodeMetrologicalValue(bytes))).toBeGreaterThan(0.02);
+    it('gets past the codec often enough to be testing it', async () => {
+        expect(await acceptanceRate(mutatedReading(), bytes => decodeMetrologicalValue(bytes))).toBeGreaterThan(0.02);
     });
 
 });
@@ -63,25 +64,25 @@ describe('the fuzzer itself', () => {
 
 describe('the CBOR reader, against damaged documents', () => {
 
-    it('either decodes or refuses, and never a third thing', () => {
+    it('either decodes or refuses, and never a third thing', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(mutated(), bytes => {
                 outcome(() => decode(bytes));
             }),
-            { numRuns: FUZZ_RUNS },
+            seeded(FUZZ_RUNS),
         );
 
     });
 
-    it('accepts, in strict mode, only bytes it would itself have written', () => {
+    it('accepts, in strict mode, only bytes it would itself have written', async () => {
 
         // The strongest statement the reader makes, and the one a signature
         // rests on: in strict mode the accepted set and the encodable set are
         // the same set, so decode-then-encode is the identity on it. Anything
         // accepted that re-encodes differently would be a second spelling of a
         // document, and a second spelling is a second signature.
-        fc.assert(
+        await fc.assert(
             fc.property(mutated(), bytes => {
 
                 const result = outcome(() => decode(bytes));
@@ -90,27 +91,27 @@ describe('the CBOR reader, against damaged documents', () => {
                     expect(bytesToHex(encode(result.value))).toBe(bytesToHex(bytes));
 
             }),
-            { numRuns: FUZZ_RUNS },
+            seeded(FUZZ_RUNS),
         );
 
     });
 
-    it('either decodes or refuses in lenient mode too', () => {
+    it('either decodes or refuses in lenient mode too', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(mutated(), bytes => {
                 outcome(() => decode(bytes, { strict: false }));
             }),
-            { numRuns: FUZZ_RUNS },
+            seeded(FUZZ_RUNS),
         );
 
     });
 
-    it('walks and describes whatever it decoded', () => {
+    it('walks and describes whatever it decoded', async () => {
 
         // Two consumers that run over an already-decoded document. Neither
         // validates anything, so neither has any business failing.
-        fc.assert(
+        await fc.assert(
             fc.property(mutated(), bytes => {
 
                 const result = outcome(() => decode(bytes, { strict: false }));
@@ -125,7 +126,7 @@ describe('the CBOR reader, against damaged documents', () => {
                 expect(visited).toBeGreaterThan(0);
 
             }),
-            { numRuns: FUZZ_RUNS },
+            seeded(FUZZ_RUNS),
         );
 
     });
@@ -135,23 +136,23 @@ describe('the CBOR reader, against damaged documents', () => {
 
 describe('the tag 44252 codec, against damaged readings', () => {
 
-    it('either decodes or refuses, and never a third thing', () => {
+    it('either decodes or refuses, and never a third thing', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(mutatedReading(), bytes => {
                 outcome(() => decodeMetrologicalValue(bytes));
             }),
-            { numRuns: FUZZ_RUNS },
+            seeded(FUZZ_RUNS),
         );
 
     });
 
-    it('reproduces the bytes of every reading it accepts', () => {
+    it('reproduces the bytes of every reading it accepts', async () => {
 
         // In preserve mode, because a symbolic unit is legal and is not the
         // spelling the encoder would choose. The claim is that nothing is lost,
         // not that nothing is normalised.
-        fc.assert(
+        await fc.assert(
             fc.property(mutatedReading(), bytes => {
 
                 const result = outcome(() => decodeMetrologicalValue(bytes));
@@ -161,18 +162,18 @@ describe('the tag 44252 codec, against damaged readings', () => {
                         .toBe(bytesToHex(bytes));
 
             }),
-            { numRuns: FUZZ_RUNS },
+            seeded(FUZZ_RUNS),
         );
 
     });
 
-    it('carries every reading it accepts through canonical text', () => {
+    it('carries every reading it accepts through canonical text', async () => {
 
         // The cross-representation property: bytes to model to text to model to
         // bytes. Compared canonically, because text names a unit by its symbol
         // and the wire may have named it by its identification - the two are
         // the same unit, and normalising both sides is what says so.
-        fc.assert(
+        await fc.assert(
             fc.property(mutatedReading(), bytes => {
 
                 const result = outcome(() => decodeMetrologicalValue(bytes));
@@ -187,14 +188,14 @@ describe('the tag 44252 codec, against damaged readings', () => {
                     .toBe(bytesToHex(encodeMetrologicalValue(afterText(result.value))));
 
             }),
-            { numRuns: FUZZ_RUNS },
+            seeded(FUZZ_RUNS),
         );
 
     });
 
-    it('carries every reading it accepts through canonical JSON', () => {
+    it('carries every reading it accepts through canonical JSON', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(mutatedReading(), bytes => {
 
                 const result = outcome(() => decodeMetrologicalValue(bytes));
@@ -209,7 +210,7 @@ describe('the tag 44252 codec, against damaged readings', () => {
                     .toBe(bytesToHex(encodeMetrologicalValue(afterText(result.value))));
 
             }),
-            { numRuns: FUZZ_RUNS },
+            seeded(FUZZ_RUNS),
         );
 
     });
@@ -219,19 +220,19 @@ describe('the tag 44252 codec, against damaged readings', () => {
 
 describe('the decoder, against bytes with no seed behind them', () => {
 
-    it('either decodes or refuses, whatever the length', () => {
+    it('either decodes or refuses, whatever the length', async () => {
 
         // Random bytes rarely reach far into the format, which is exactly why
         // they are worth running: they cover the first byte of every major
         // type, including the ones no valid seed contains.
-        fc.assert(
+        await fc.assert(
             fc.property(fc.uint8Array({ maxLength: 256 }), bytes => {
                 outcome(() => decode(bytes));
                 outcome(() => decode(bytes, { strict: false }));
                 outcome(() => decodeMetrologicalValue(bytes));
                 outcome(() => decodeMetrologicalValue(bytes, { strict: false }));
             }),
-            { numRuns: FUZZ_RUNS },
+            seeded(FUZZ_RUNS),
         );
 
     });

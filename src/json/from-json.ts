@@ -46,9 +46,9 @@
  * than pretending the default is safe everywhere.
  */
 
+import { encodeDocument, inputFailure } from './context.js';
 import { McborError }               from '../errors.js';
 import type { UnitRegistry }        from '../registry/index.js';
-import { encode as encodeCbor }     from '../cbor/writer.js';
 import type { CborEntry, CborValue } from '../cbor/types.js';
 import { metrologicalValueToCbor }  from '../codec/encode.js';
 import { parseMetrologicalValue }   from '../text/parse.js';
@@ -86,7 +86,7 @@ export interface FromJsonOptions {
  * Converts a JSON document to CBOR bytes, with every reading as tag 44252.
  */
 export function jsonToMcbor(json: JsonValue, options?: FromJsonOptions): Uint8Array {
-    return encodeCbor(jsonToCbor(json, options));
+    return encodeDocument(jsonToCbor(json, options));
 }
 
 
@@ -99,6 +99,15 @@ export function jsonToCbor(json: JsonValue, options?: FromJsonOptions): CborValu
 
 
 function convert(json: JsonValue, path: JsonPath, options: FromJsonOptions, substituted = false): CborValue {
+    try {
+        return convertValue(json, path, options, substituted);
+    } catch (error) {
+        inputFailure(error, path);
+    }
+}
+
+
+function convertValue(json: JsonValue, path: JsonPath, options: FromJsonOptions, substituted: boolean): CborValue {
 
     if (json === null)
         return { type: 'null' };
@@ -208,6 +217,10 @@ function convertNumber(value: number, path: JsonPath): CborValue {
     // number with a fractional part has to be a float: JSON gives no way to
     // say it was a decimal fraction, which is exactly why a reading is carried
     // as text rather than as a number.
+    if (Number.isInteger(value) && !Number.isSafeInteger(value))
+        throw new McborError('ERR_JSON_PRECISION',
+                             'Unsafe integer' + where(path) + '. Use jsonTextToMcbor with the original number token.');
+
     if (Number.isInteger(value) && !Object.is(value, -0))
         return { type: 'int', value: BigInt(value) };
 

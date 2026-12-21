@@ -38,8 +38,8 @@
 import { McborError }                 from '../errors.js';
 import { MAX_MANTISSA_DIGITS }        from '../model/decimal.js';
 import { METROLOGICAL_VALUE_TAG }     from '../tag.js';
-import { decode as decodeCbor }       from '../cbor/reader.js';
-import { encode as encodeCbor }       from '../cbor/writer.js';
+import type { Step } from '../cbor/location.js';
+import { document, encodeDocument, inputFailure, memberName, outputFailure, strictReadings } from './context.js';
 import type { CborEntry, CborValue }  from '../cbor/types.js';
 import { bytesToHex }                 from '../cbor/hex.js';
 import { metrologicalValueFromCbor }  from '../codec/decode.js';
@@ -103,16 +103,22 @@ function quotedNumber(written: string): string {
  */
 export function mcborToJsonText(input: Uint8Array | CborValue, options?: ToJsonOptions): string {
 
-    const item = input instanceof Uint8Array
-                     ? decodeCbor(input, options?.cbor ?? { strict: false })
-                     : input;
-
-    return write(item, [], options ?? {});
+    const settings = options ?? {};
+    return write(document(input, settings), [], settings);
 
 }
 
 
-function write(item: CborValue, path: JsonPath, options: ToJsonOptions): string {
+function write(item: CborValue, path: JsonPath, options: ToJsonOptions, step?: Step): string {
+    try {
+        return writeItem(item, path, options);
+    } catch (error) {
+        outputFailure(error, item, path, step);
+    }
+}
+
+
+function writeItem(item: CborValue, path: JsonPath, options: ToJsonOptions): string {
 
     if (path.length > MAX_DEPTH)
         throw unsupported(`The document is nested deeper than the allowed ${String(MAX_DEPTH)} levels.`, path);
@@ -138,7 +144,7 @@ function write(item: CborValue, path: JsonPath, options: ToJsonOptions): string 
             return JSON.stringify(bytesText(item.value, path, options));
 
         case 'array':
-            return `[${item.items.map((each, index) => write(each, [...path, index], options)).join(',')}]`;
+            return `[${item.items.map((each, index) => write(each, [...path, index], options, index)).join(',')}]`;
 
         case 'map':
             return writeMap(item.entries, path, options);
@@ -194,49 +200,13 @@ function writeMap(entries: readonly CborEntry[], path: JsonPath, options: ToJson
 
     for (const [key, value] of entries) {
 
-        const name = keyText(key, path, options);
-
-        if (names.has(name))
-            throw new McborError('ERR_JSON_KEY',
-                                 `Two map keys become the same JSON name ${JSON.stringify(name)}${where(path)}.`);
-
+        const name = memberName(key, path, options, candidate => names.has(candidate));
         names.add(name);
-        parts.push(`${JSON.stringify(name)}:${write(value, [...path, name], options)}`);
+        parts.push(`${JSON.stringify(name)}:${write(value, [...path, name], options, key)}`);
 
     }
 
     return `{${parts.join(',')}}`;
-
-}
-
-
-function keyText(key: CborValue, path: JsonPath, options: ToJsonOptions): string {
-
-    if (key.type === 'text')
-        return key.value;
-
-    if (options.mapKeys !== 'stringify')
-        throw new McborError('ERR_JSON_KEY',
-                             `A map key of type ${key.type} cannot name a JSON member${where(path)}. ` +
-                             'Set mapKeys to "stringify" to write it in diagnostic notation.');
-
-    switch (key.type) {
-
-        case 'int':   return key.value.toString();
-        case 'bool':  return key.value ? 'true' : 'false';
-        case 'null':  return 'null';
-        case 'bytes': return `h'${bytesToHex(key.value).toLowerCase()}'`;
-
-        case 'array':
-        case 'map':
-        case 'tag':
-        case 'float':
-        case 'simple':
-        case 'undefined':
-            throw new McborError('ERR_JSON_KEY',
-                                 `A map key of type ${key.type} cannot name a JSON member${where(path)}.`);
-
-    }
 
 }
 
@@ -247,7 +217,7 @@ function writeTag(tag: bigint, value: CborValue, path: JsonPath, options: ToJson
     if (tag === BigInt(METROLOGICAL_VALUE_TAG)) {
 
         const reading = metrologicalValueFromCbor({ type: 'tag', tag, value }, {
-            strict:   false,
+            strict:   strictReadings(options),
             ...(options.registry === undefined ? {} : { registry: options.registry }),
         });
 
@@ -287,7 +257,7 @@ function writeTag(tag: bigint, value: CborValue, path: JsonPath, options: ToJson
 
     // Self-described CBOR is transparent.
     if (tag === TAG_SELF_DESCRIBED)
-        return write(value, path, options);
+        return write(value, path, options, tag);
 
     if (options.onUnknownTag !== undefined)
         return JSON.stringify(options.onUnknownTag(tag, value, path));
@@ -336,8 +306,8 @@ function decimalFractionText(value: CborValue, path: JsonPath): string {
  * So the seconds are rounded to the microsecond first, which a double of epoch
  * seconds holds exactly for every instant this format can write, and only the
  * rest below the millisecond is cut, toward the past as the text of an instant
- * is cut. That is the rule of the C# implementation in Vanaheimr Styx, half
- * away from zero included, so the two write the same text for the same bytes.
+ * is cut. MetrologicalCBOR.NET uses the same rule, including rounding
+ * halfway cases away from zero. Both produce the same text for the same bytes.
  */
 function floatMilliseconds(seconds: number, path: JsonPath): bigint {
 
@@ -393,7 +363,7 @@ function uuidText(bytes: Uint8Array): string {
  * becomes tag 44252. The conversion follows metrological-text.md, Section 3.2.
  */
 export function jsonTextToMcbor(text: string, options?: FromJsonOptions): Uint8Array {
-    return encodeCbor(jsonTextToCbor(text, options));
+    return encodeDocument(jsonTextToCbor(text, options));
 }
 
 
@@ -425,7 +395,7 @@ class JsonTextParser {
         this.skipWhitespace();
 
         if (this.position < this.text.length)
-            throw this.malformed('trailing content after the document');
+            inputFailure(this.malformed('trailing content after the document'), [], this.text, this.position);
 
         return value;
 
@@ -433,12 +403,21 @@ class JsonTextParser {
 
 
     private parseValue(path: JsonPath, depth: number): CborValue {
+        this.skipWhitespace();
+        const start = this.position;
+        try {
+            return this.readValue(path, depth);
+        } catch (error) {
+            inputFailure(error, path, this.text, start);
+        }
+    }
+
+
+    private readValue(path: JsonPath, depth: number): CborValue {
 
         if (depth > MAX_DEPTH)
             throw new McborError('ERR_JSON_TYPE',
                                  `The JSON document is nested deeper than the allowed ${String(MAX_DEPTH)} levels.`);
-
-        this.skipWhitespace();
 
         const character = this.text[this.position];
 
@@ -723,7 +702,9 @@ class JsonTextParser {
 
 
     private malformed(what: string): McborError {
-        return new McborError('ERR_JSON_TYPE', `The JSON text is malformed: ${what}.`);
+        return new McborError('ERR_JSON_TYPE', `The JSON text is malformed: ${what}.`, {
+            offset: new TextEncoder().encode(this.text.slice(0, this.position)).length,
+        });
     }
 
 }

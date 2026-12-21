@@ -15,6 +15,7 @@
  * limitations under the License.
  */
 
+import { prefixBySymbol } from '../model/prefix.js';
 import { UnitError }                             from '../errors.js';
 import type { PrivateUnitDefinition, UnitDefinition } from './types.js';
 import {
@@ -173,14 +174,18 @@ export class UnitRegistry {
      *
      * Private-use identifications lie in 32768..65535 and are not
      * interoperable outside the agreement of the communicating parties
-     * (specification Section 4).
+     * (specification Section 4). Reuse this registry or its extensions for
+     * comparisons. Private symbols and aliases must be unambiguous text tokens.
      *
      * @throws {UnitError} if an identification lies outside the private-use
-     *         range, or if an identification, symbol or alias is already taken.
+     *         range, a spelling violates the text grammar, or an identification,
+     *         symbol or alias conflicts with another registration.
      */
     withPrivateUnits(...definitions: readonly PrivateUnitDefinition[]): UnitRegistry {
 
         const added: UnitDefinition[] = [];
+        const symbols = new Map(this.#bySymbol);
+        const ids = new Set(this.#byId.keys());
 
         for (const definition of definitions) {
 
@@ -193,7 +198,7 @@ export class UnitRegistry {
                     { clause: '4' },
                 );
 
-            if (this.#byId.has(id) || added.some(unit => unit.id === id))
+            if (ids.has(id))
                 throw new UnitError(
                     'ERR_REGISTRY_CONFLICT',
                     `The unit identification ${String(id)} is already registered.`,
@@ -203,21 +208,7 @@ export class UnitRegistry {
             const aliases   = (definition.aliases ?? []).map(alias => alias.normalize('NFC'));
             const spellings = [symbol.normalize('NFC'), ...aliases];
 
-            for (const spelling of spellings) {
-
-                const existing = this.#bySymbol.get(spelling)
-                              ?? added.find(unit => unit.symbol === spelling || unit.aliases.includes(spelling));
-
-                if (existing !== undefined)
-                    throw new UnitError(
-                        'ERR_REGISTRY_CONFLICT',
-                        `The unit symbol ${JSON.stringify(spelling)} is already used by identification ${String(existing.id)} (${existing.name}).`,
-                        { clause: '4' },
-                    );
-
-            }
-
-            added.push(Object.freeze({
+            const entry = Object.freeze({
                 id,
                 symbol:     symbol.normalize('NFC'),
                 name,
@@ -226,8 +217,42 @@ export class UnitRegistry {
                 affine:     definition.affine ?? false,
                 privateUse: true,
                 note:       definition.note,
-            }));
+            });
 
+            for (const spelling of spellings) {
+
+                const existing = symbols.get(spelling);
+
+                if (existing !== undefined)
+                    throw new UnitError(
+                        'ERR_REGISTRY_CONFLICT',
+                        `The unit symbol ${JSON.stringify(spelling)} is already used by identification ${String(existing.id)} (${existing.name}).`,
+                        { clause: '4' },
+                    );
+
+                // A leading x10 raised to a power would parse as an ASCII scale.
+                if (!spelling || spelling === 'x10' || /[\s\p{Cc}\p{Cs}·*^/,×±⁰¹²³⁴-⁹⁺⁻]/u.test(spelling))
+                    throw new UnitError('ERR_REGISTRY_CONFLICT',
+                                        'Invalid private unit token ' + JSON.stringify(spelling) + '.',
+                                        { clause: '2.1', specification: 'metrological-text.md' });
+                symbols.set(spelling, entry);
+            }
+            added.push(entry);
+            ids.add(id);
+        }
+
+        // Check the completed set so registration order cannot hide a conflict.
+        // Standard symbols retain their specified priority (e.g. cd).
+        for (const [token, unit] of symbols) {
+            if (!unit.privateUse)
+                continue;
+            for (const length of [2, 1]) {
+                if (token.length > length && prefixBySymbol(token.slice(0, length)) !== undefined &&
+                    symbols.has(token.slice(length)))
+                    throw new UnitError('ERR_REGISTRY_CONFLICT',
+                                        'Private token ' + JSON.stringify(token) + ' already denotes a prefixed unit.',
+                                        { clause: '2.4', specification: 'metrological-text.md' });
+            }
         }
 
         return new UnitRegistry([...this.units, ...added]);

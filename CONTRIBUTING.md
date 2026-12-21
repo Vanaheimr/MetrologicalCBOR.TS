@@ -15,6 +15,25 @@ npm run verify
 `verify` runs the registry check, the type checker, the linter, the tests and
 the build — the same sequence as CI. Run it before opening a pull request.
 
+### Reproduce a specification run
+
+`npm run fetch:spec` installs the revision in [spec.lock.json](spec.lock.json).
+The downloader validates bytes before switching directories. Keep personal
+files outside `spec/`. The installer refuses unmanaged paths. It stages the
+snapshot in `.spec-fetch/`, moves the old tree to `previous/` there and
+rolls back on installation failure. Windows and POSIX cannot portably replace
+a populated directory in a single rename. Avoid simultaneous reads during
+the switch. If interrupted, inspect the staged tree, backup and lock before
+recovering the matching snapshot and clearing the staging directory.
+
+Use `npm run check:spec` to verify all eight files offline. `npm run verify`
+allows an absent snapshot while `npm run check:consistency` and
+`npm run report:conformance` require one. To select a new revision, review
+the upstream changes, run `npm run update:spec -- <full-commit-sha>` with
+a 40-character lowercase commit ID, inspect the new hashes, and run all
+three checks. Commit the reviewed lock together with any necessary changes.
+Never adjust a golden vector just to make a run pass.
+
 ## Project language
 
 English, everywhere: code, identifiers, comments, documentation, commit

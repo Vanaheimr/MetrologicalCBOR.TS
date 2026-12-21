@@ -155,7 +155,8 @@ export function canFoldPrefix(unit:     UnitRef,
 
     const resolved = tryResolveUnitToken(prefixSymbol(prefix) + target.symbol, registry, true);
 
-    return resolved?.unit.id === target.id && resolved.prefix === prefix;
+    return resolved?.unit.id === target.id && (!target.privateUse || resolved.unit === target) &&
+           resolved.prefix === prefix;
 
 }
 

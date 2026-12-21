@@ -1,0 +1,13 @@
+{
+  "commit": "4980aa45f240759db30ba605be1446e4925dc276",
+  "sha256": {
+    "README.md": "8b58544f074e9bdf82f9da1c7e8a07614fa43a93e84d29096bf6dc9627ce8a81",
+    "IANA-registration.md": "02028a453fe5511bd98eb60328361f6d029e4f3bc400829df6602841864ac640",
+    "tag-44252-signed-example.md": "9b612b774b6eef8910493f80e0b05e76f17fe5752604846c1c53a724156343ed",
+    "metrological-text.md": "d54c8eba293343568065098ffea9e77bdfbaed6d6059f8f73846f48e36048fad",
+    "test-vectors/values.json": "777e16fea2fe15e270a1c3d88e6413fed9764bb07fd24184f45772301e52ca61",
+    "test-vectors/values-invalid.json": "27583ce157508e9f09110febfab08085412cc80356e996532afac3b860ac6c39",
+    "test-vectors/documents.json": "ca1d0ae25a86e302bf79c6d38cf3b3dc44d70672bd481e77dfbb48bcd7a6db52",
+    "test-vectors/json-to-cbor.json": "7473fdff39de3bda726ef7a0f5df816b1928528ca9e8cc664066202a08983664"
+  }
+}

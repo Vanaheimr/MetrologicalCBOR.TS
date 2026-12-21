@@ -31,8 +31,9 @@
  * bites: adding a code without saying which clause it enforces fails here.
  */
 
-import { readFileSync }          from 'node:fs';
-import { existsSync }            from 'node:fs';
+import { traceability } from '../scripts/traceability.js';
+import { checkSpec } from '../scripts/specification.js';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve }      from 'node:path';
 import { fileURLToPath }         from 'node:url';
 
@@ -73,7 +74,7 @@ function links(): { target: string; line: number | undefined; raw: string }[] {
 
 /** The error codes the document names. */
 function documentedCodes(): Set<string> {
-    return new Set([...document.matchAll(/`(ERR_[A-Z_]+)`/g)].map(match => match[1]!));
+    return new Set([...document.matchAll(/`(ERR_[A-Z0-9_]+)`/g)].map(match => match[1]!));
 }
 
 
@@ -85,10 +86,14 @@ function declaredCodes(): Set<string> {
 
     expect(union).not.toBeNull();
 
-    return new Set([...union![1]!.matchAll(/'(ERR_[A-Z_]+)'/g)].map(match => match[1]!));
+    return new Set([...union![1]!.matchAll(/'(ERR_[A-Z0-9_]+)'/g)].map(match => match[1]!));
 
 }
 
+
+it.skipIf(!checkSpec(root, true))('connects clauses, sources, tests and normative annex IDs', () => {
+    expect(traceability(root).requirements.length).toBeGreaterThan(0);
+});
 
 describe('every path the matrix points at', () => {
 
@@ -168,7 +173,7 @@ describe('every error code', () => {
 
         expect(appendix.length).toBeGreaterThan(1000);
 
-        const listed = new Set([...appendix.matchAll(/^\| `(ERR_[A-Z_]+)`/gm)].map(match => match[1]!));
+        const listed = new Set([...appendix.matchAll(/^\| `(ERR_[A-Z0-9_]+)`/gm)].map(match => match[1]!));
         const absent = [...declaredCodes()].filter(code => !listed.has(code));
 
         expect(absent).toStrictEqual([]);
@@ -182,7 +187,7 @@ describe('the coverage the matrix reports', () => {
 
     it('names the branches it admits are uncovered, with a reason each', () => {
 
-        // The document claims 100 % on codec/ and text/ and three unreachable
+        // The document claims 100 % on codec/ and text/ and four unreachable
         // branches elsewhere. Whether the claim is *true* is measured by the
         // coverage run; what is checked here is that it is still made in the
         // specific, falsifiable form — a file and a line for each exception —
@@ -194,7 +199,7 @@ describe('the coverage the matrix reports', () => {
 
         const named = [...section.matchAll(/\[(\w+\.ts):(\d+)\]/g)];
 
-        expect(named.length).toBeGreaterThanOrEqual(3);
+        expect(named.length).toBeGreaterThanOrEqual(4);
 
         for (const [, file, line] of named) {
 

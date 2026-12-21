@@ -11,6 +11,57 @@ was waiting on is done: IANA registered tag 44252 on 2026-08-19 — see
 
 ## [Unreleased]
 
+### Added
+
+- Pinned the four specification documents and four vector suites in
+  `spec.lock.json`. Added offline verification, staged downloads with rollback
+  and explicit revision updates.
+- Added `check:consistency` and `report:conformance` to trace matrix entries
+  to source files, tests and normative vectors. Tag builds retain the JSON
+  report and verify both a bare checkout and the pinned snapshot.
+- Applied a shared replay seed to all fast-check suites, including corpus
+  sampling. Nightly dependency discovery ignores the npm lockfile.
+
+- `McborError` exposes the applicable specification and clause, CBOR path,
+  JSON Pointer and source byte offset where available. `toJSON()` makes
+  diagnostics serializable even for bigint tags and non-string map keys.
+- `mcborToJson` and `mcborToJsonText` accept `strict` for both deterministic
+  CBOR and canonical tag 44252 readings. Use `cbor.strict` to override the
+  wire check independently. Both checks default to permissive.
+
+### Fixed
+
+- Private unit comparisons respect the registration that defines the unit,
+  including in products. Reuse a registry or an extension for shared units.
+- Private symbols and aliases must be unique after NFC normalization and
+  cannot shadow prefixed units or contain text grammar separators.
+- `jsonToCbor` and `jsonToMcbor` reject unsafe JavaScript integers with
+  `ERR_JSON_PRECISION`. Pass original number tokens to `jsonTextToMcbor`.
+- JSON conversion applies `cbor.strict` to readings when `strict` is absent.
+  Supplying only decoder limits keeps both checks permissive. Indefinite
+  arrays and maps respect depth and size limits. Individual string chunks
+  count towards the item budget, including empty chunks.
+
+- CBOR text keeps a leading U+FEFF, including in map keys, unit symbols and
+  individual chunks of indefinite-length strings.
+- Unit exponents require safe integer components before reduction. This
+  prevents rounding an integer or rational power to a different exponent.
+- Text parsing rejects empty factors and misplaced superscript signs.
+  Automatic JSON reading detection leaves these strings as text.
+- Model factories snapshot caller-owned data and freeze nested components.
+  Reusing a factors array can no longer change an existing measurement.
+- Decoded byte strings own their contents even when the input is a Node.js
+  `Buffer`. Callers can reuse the input after `decode` or `decodeFirst`.
+
+### Changed
+
+- Raised the minimum Node.js version to 24.11.0, dropping support for Node.js
+  20 and 22. CI tests Node.js 24 and 26.
+- Migrated property and fuzz tests to fast-check 5.0.1. Updated ESLint,
+  typescript-eslint, @types/node, globals, tsx and the examples' @noble/curves.
+- Updated the C# reference to the standalone [MetrologicalCBOR.NET](https://github.com/Vanaheimr/MetrologicalCBOR.NET)
+  repository and added [MetrologicalCBOR.RS](https://github.com/Vanaheimr/MetrologicalCBOR.RS) to the list of implementations.
+
 ## [0.13.0] — 2026-12-13
 
 A minor, for two reasons. It refuses input the version before it accepted:
@@ -39,8 +90,8 @@ build a `bigint` from the original decimal string, which keeps every digit;
   value without a stated coverage factor; `k=2.00` keeps its scale.
   Decoding and encoding CBOR still preserve an explicit factor of one, so a
   trip through text or JSON is no longer byte-identical for such a record.
-  Keep the original bytes to verify a signature. Vanaheimr Styx formats the
-  same way.
+  Keep the original bytes to verify a signature. The C# implementation uses
+  the same format.
 - **`integer()` and `decimal()` refuse JavaScript numbers that are not safe
   integers** with `ERR_VALUE_INEXACT`. `integer(2 ** 53 + 1)` used to lose
   its last digit silently. Pass larger values as `bigint`.
@@ -98,8 +149,8 @@ tag 1 outside the years 0001 to 9999, which 0.11.1 wrote in ISO 8601's
 expanded form (`+010000-01-01…`) and the specification now requires a
 converter to refuse. Inside the range nothing changes, and nothing else in
 the library does either. The specification states the range since the same
-day (metrological-text.md §3.1, seven vectors in its annex), and Vanaheimr
-Styx refuses the same instants, so the two implementations agree on both
+day (metrological-text.md §3.1, seven vectors in its annex), and the C#
+implementation refuses the same instants, so the two implementations agree on both
 sides of each edge. The rest is development-side: the dependencies on their
 newest releases that fit, and the one advisory that cannot be closed yet.
 
@@ -136,8 +187,8 @@ newest releases that fit, and the one advisory that cannot be closed yet.
   another form.** `mcborToJsonText` handed every instant JavaScript's `Date`
   can hold to `toISOString`, which writes the year 10000 as `+010000` and the
   years before 0000 with a sign and six digits — ISO 8601's expanded form, not
-  the `YYYY-MM-DDThh:mm:ss.fffZ` metrological-text.md §3.1 prescribes. Vanaheimr
-  Styx refused the same bytes, so the two implementations parted there, and
+  the `YYYY-MM-DDThh:mm:ss.fffZ` metrological-text.md §3.1 prescribes. The C#
+  implementation refused the same bytes, so the two implementations parted there, and
   nothing caught it because no vector covered it. The specification now names
   the range — 0001-01-01T00:00:00.000Z to 9999-12-31T23:59:59.999Z, where .NET's
   `DateTimeOffset` and Python's `datetime` also end — and requires a converter
@@ -150,8 +201,8 @@ A patch: one conversion wrote the wrong millisecond and now writes the
 right one. `mcborToJsonText` over a tag 1 that wraps a float is the only
 output that changes, nothing is refused that was accepted, and the text keeps
 its form. The specification states the rule since the same day
-(metrological-text.md §3.1, with seven vectors in its annex), and Vanaheimr
-Styx already followed it, so the two implementations now write the same text
+(metrological-text.md §3.1, with seven vectors in its annex), and the C#
+implementation already followed it, so the two implementations now write the same text
 for the same bytes. Everything else here is development-side — a toolchain on
 current majors, three closed coverage gaps, two advisories — and reaches no
 installer.
@@ -209,7 +260,7 @@ installer.
   `.001`, as is about every other value written with three decimals. The
   seconds are now rounded to the microsecond first and only the rest below the
   millisecond is cut, toward the past before the epoch as after it — the rule
-  Vanaheimr Styx adopted on 2026-10-09, so that the two implementations write
+  the C# implementation adopted on 2026-10-09, so that the two implementations write
   the same text for the same bytes. NaN and the infinities, which denote no
   instant, are refused with `ERR_JSON_UNSUPPORTED` instead of escaping as a
   `RangeError` from `BigInt`. An integer epoch time is unaffected.

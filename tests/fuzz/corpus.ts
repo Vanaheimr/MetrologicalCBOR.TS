@@ -29,7 +29,8 @@
  * ones the seeds never spell.
  */
 
-import fc from 'fast-check';
+import { seeded } from '../support/stability.js';
+import * as fc from 'fast-check';
 
 import { hexToBytes } from '../../src/cbor/hex.js';
 import { METER_READING_HEX, SIGNED_READING_HEX, SIGNED_RECORD_HEX } from '../vectors/signed-example.js';
@@ -194,14 +195,14 @@ export function mutated(seeds: readonly Uint8Array[] = ALL_SEEDS): fc.Arbitrary<
  * covering is uncovered. Measuring what fraction of inputs get through turns
  * that silent failure into a loud one.
  */
-export function acceptanceRate(arbitrary: fc.Arbitrary<Uint8Array>,
+export async function acceptanceRate(arbitrary: fc.Arbitrary<Uint8Array>,
                                action:    (bytes: Uint8Array) => unknown,
-                               samples    = 2_000): number
+                               samples    = 2_000): Promise<number>
 {
 
     let accepted = 0;
 
-    for (const bytes of fc.sample(arbitrary, samples)) {
+    for (const bytes of await fc.sample(arbitrary, seeded(samples))) {
         try {
             action(bytes);
             accepted += 1;

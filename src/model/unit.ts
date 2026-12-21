@@ -33,6 +33,7 @@
 import { ValueError }        from '../errors.js';
 import { UnitRegistry }      from '../registry/index.js';
 import type { UnitDefinition } from '../registry/types.js';
+import { freezeModel, isSnapshot } from './immutable.js';
 
 
 // ---------------------------------------------------------------------------
@@ -65,14 +66,14 @@ export type UnitExponent = IntegerExponent | RationalExponent;
 /**
  * An exponent, reduced to its lowest terms.
  *
- * @throws {ValueError} if the denominator is not positive, or if a fractional
- *         exponent has a numerator of zero.
+ * @throws {ValueError} if either component is outside the safe integer range,
+ *         the denominator is not positive or the numerator is zero.
  */
 export function unitExponent(numerator: number, denominator = 1): UnitExponent {
 
-    if (!Number.isInteger(numerator) || !Number.isInteger(denominator))
+    if (!Number.isSafeInteger(numerator) || !Number.isSafeInteger(denominator))
         throw new ValueError('ERR_UNIT_EXPONENT_DENOMINATOR',
-                             `The exponent ${String(numerator)}/${String(denominator)} is not a ratio of integers.`,
+                             `The exponent ${String(numerator)}/${String(denominator)} requires two safe integers.`,
                              { clause: '3.2' });
 
     if (denominator <= 0)
@@ -89,8 +90,8 @@ export function unitExponent(numerator: number, denominator = 1): UnitExponent {
     const reduced = { numerator: numerator / divisor, denominator: denominator / divisor };
 
     return reduced.denominator === 1
-               ? { kind: 'integer',  value: reduced.numerator }
-               : { kind: 'rational', numerator: reduced.numerator, denominator: reduced.denominator };
+               ? freezeModel({ kind: 'integer',  value: reduced.numerator })
+               : freezeModel({ kind: 'rational', numerator: reduced.numerator, denominator: reduced.denominator });
 
 }
 
@@ -142,7 +143,7 @@ export function formatExponent(exponent: UnitExponent): string {
 
 
 /** The exponent `1`, which is what a factor without a stated power carries. */
-export const EXPONENT_ONE: IntegerExponent = Object.freeze({ kind: 'integer', value: 1 });
+export const EXPONENT_ONE: IntegerExponent = freezeModel({ kind: 'integer', value: 1 });
 
 
 // ---------------------------------------------------------------------------
@@ -175,7 +176,7 @@ export interface NamedUnit {
 
 /** A registered unit, written by its identification. */
 export function unitById(id: number, registry: UnitRegistry = UnitRegistry.standard): NamedUnit {
-    return { kind: 'named', unit: registry.byId(id), written: { form: 'id' } };
+    return namedUnit(registry.byId(id));
 }
 
 
@@ -186,13 +187,30 @@ export function unitById(id: number, registry: UnitRegistry = UnitRegistry.stand
  * than as the registered symbol.
  */
 export function unitBySymbol(symbol: string, registry: UnitRegistry = UnitRegistry.standard): NamedUnit {
-    return { kind: 'named', unit: registry.bySymbol(symbol), written: { form: 'symbol', spelling: symbol } };
+    return freezeModel({ kind: 'named', unit: registry.bySymbol(symbol),
+                         written: Object.freeze({ form: 'symbol', spelling: symbol }) });
 }
 
 
 /** A registered unit, in the form encoders should prefer. */
 export function namedUnit(unit: UnitDefinition): NamedUnit {
-    return { kind: 'named', unit, written: { form: 'id' } };
+    return freezeModel({ kind: 'named', unit: snapshotDefinition(unit), written: Object.freeze({ form: 'id' }) });
+}
+
+
+function snapshotDefinition(unit: UnitDefinition): UnitDefinition {
+    // Both standard and private registry entries already freeze their aliases.
+    return Object.isFrozen(unit) && Object.isFrozen(unit.aliases)
+               ? unit
+               : Object.freeze({ ...unit, aliases: Object.freeze([...unit.aliases]) });
+}
+
+
+function snapshotNamed(unit: NamedUnit): NamedUnit {
+    if (isSnapshot(unit))
+        return unit;
+    return freezeModel({ kind: 'named', unit: snapshotDefinition(unit.unit),
+                         written: Object.freeze({ ...unit.written }) });
 }
 
 
@@ -228,26 +246,40 @@ export type UnitRef = NamedUnit | UnitProduct;
  */
 export function unitProduct(factors: readonly UnitFactor[]): UnitProduct {
 
-    if (factors.length === 0)
+    const owned = Array.from(factors, item => isSnapshot(item) ? item : factor(item.unit, item.exponent));
+
+    if (owned.length === 0)
         throw new ValueError('ERR_UNIT_PRODUCT_EMPTY',
                              'A product of powers has no factors.',
                              { clause: '3.2' });
 
-    const only = factors[0];
+    const only = owned[0];
 
-    if (factors.length === 1 && only !== undefined && sameExponent(only.exponent, EXPONENT_ONE))
+    if (owned.length === 1 && only !== undefined && sameExponent(only.exponent, EXPONENT_ONE))
         throw new ValueError('ERR_UNIT_SINGLE_AS_PRODUCT',
                              `A single ${only.unit.unit.name} to the first power is a named unit, not a product. The compact form is the one that stays cheap on the wire.`,
                              { clause: '3.2' });
 
-    return { kind: 'product', factors };
+    return freezeModel({ kind: 'product', factors: Object.freeze(owned) });
 
 }
 
 
 /** A factor, defaulting to the first power. */
 export function factor(unit: NamedUnit, exponent: UnitExponent = EXPONENT_ONE): UnitFactor {
-    return { unit, exponent };
+    if (!isSnapshot(exponent))
+        exponent = exponent.kind === 'integer'
+                       ? unitExponent(exponent.value)
+                       : unitExponent(exponent.numerator, exponent.denominator);
+    return freezeModel({ unit: snapshotNamed(unit), exponent });
+}
+
+
+/** Snapshot structural inputs while sharing immutable products between readings. */
+export function snapshotUnit(unit: UnitRef): UnitRef {
+    if (isSnapshot(unit))
+        return unit;
+    return unit.kind === 'named' ? snapshotNamed(unit) : unitProduct(unit.factors);
 }
 
 
@@ -294,7 +326,7 @@ export function sameUnitRepresentation(left: UnitRef, right: UnitRef): boolean {
 
         const other = right as NamedUnit;
 
-        if (left.unit.id !== other.unit.id || left.written.form !== other.written.form)
+        if (identity(left.unit) !== identity(other.unit) || left.written.form !== other.written.form)
             return false;
 
         return left.written.form === 'id' ||
@@ -327,16 +359,39 @@ export function sameUnitRepresentation(left: UnitRef, right: UnitRef): boolean {
  */
 export function sameUnitQuantity(left: UnitRef, right: UnitRef): boolean {
 
-    const normalise = (unit: UnitRef): string[] =>
-        (unit.kind === 'named'
-             ? [{ unit: unit.unit, exponent: EXPONENT_ONE }]
-             : [...unit.factors].map(each => ({ unit: each.unit.unit, exponent: each.exponent })))
-        .map(each => `${String(each.unit.id)}^${formatExponent(each.exponent)}`)
-        .sort();
+    if (left.kind === 'named' && right.kind === 'named')
+        return identity(left.unit) === identity(right.unit);
 
-    const a = normalise(left);
-    const b = normalise(right);
+    // Count each (unit, power) pair. Products may contain repeated factors.
+    const factors = (unit: UnitRef) => unit.kind === 'named' ? [factor(unit)] : unit.factors;
+    const a = factors(left);
+    const b = factors(right);
+    if (a.length !== b.length)
+        return false;
 
-    return a.length === b.length && a.every((each, index) => each === b[index]);
+    const counts = new Map<number | UnitDefinition, Map<string, number>>();
+    for (const { unit, exponent } of a) {
+        const key = identity(unit.unit);
+        const powers = counts.get(key) ?? new Map<string, number>();
+        const power = formatExponent(exponent);
+        powers.set(power, (powers.get(power) ?? 0) + 1);
+        counts.set(key, powers);
+    }
+    return b.every(({ unit, exponent }) => {
+        const powers = counts.get(identity(unit.unit));
+        const power = formatExponent(exponent);
+        const count = powers?.get(power);
+        if (!powers || !count)
+            return false;
+        powers.set(power, count - 1);
+        return true;
+    });
 
+}
+
+
+// A derived registry shares its parent's frozen registrations. Independently
+// assigning the same private ID does not establish a shared agreement.
+function identity(unit: UnitDefinition): number | UnitDefinition {
+    return unit.privateUse ? unit : unit.id;
 }

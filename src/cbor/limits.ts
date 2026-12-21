@@ -34,7 +34,7 @@ export interface DecodeLimits {
     /** How deeply items may nest. A CBOR bomb is mostly depth. */
     readonly maxDepth: number;
 
-    /** How many data items one input may contain in total. */
+    /** How many data items one input may contain in total, including individual string chunks. */
     readonly maxItems: number;
 
     /** The longest byte or text string, in bytes. */

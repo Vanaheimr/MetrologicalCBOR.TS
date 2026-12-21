@@ -29,7 +29,8 @@
  * the property below re-renders whatever was parsed and demands the two agree.
  */
 
-import fc                        from 'fast-check';
+import { seeded } from '../support/stability.js';
+import * as fc from 'fast-check';
 import { describe, expect, it }  from 'vitest';
 
 import { bytesToHex }            from '../../src/cbor/hex.js';
@@ -90,24 +91,24 @@ const RENDERED: readonly string[] = [
 
 describe('the parser, against text from its own alphabet', () => {
 
-    it('either reads a reading or refuses, and never a third thing', () => {
+    it('either reads a reading or refuses, and never a third thing', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(grammarSoup, text => {
                 outcome(() => parseMetrologicalValue(text));
             }),
-            { numRuns: FUZZ_RUNS },
+            seeded(FUZZ_RUNS),
         );
 
     });
 
-    it('means what it writes, for everything it accepts', () => {
+    it('means what it writes, for everything it accepts', async () => {
 
         // The quiet failure this exists to catch: text accepted as a reading
         // other than the one it denotes. Re-rendering and re-reading turns that
         // into a visible disagreement, because a misread prefix or a swallowed
         // exponent cannot survive the second pass unchanged.
-        fc.assert(
+        await fc.assert(
             fc.property(grammarSoup, text => {
 
                 const first = outcome(() => parseMetrologicalValue(text));
@@ -122,18 +123,18 @@ describe('the parser, against text from its own alphabet', () => {
                     .toBe(bytesToHex(encodeMetrologicalValue(first.value)));
 
             }),
-            { numRuns: FUZZ_RUNS },
+            seeded(FUZZ_RUNS),
         );
 
     });
 
-    it('either reads or refuses text of any content at all', () => {
+    it('either reads or refuses text of any content at all', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(fc.string({ unit: 'binary', maxLength: 64 }), text => {
                 outcome(() => parseMetrologicalValue(text));
             }),
-            { numRuns: FUZZ_RUNS },
+            seeded(FUZZ_RUNS),
         );
 
     });
@@ -143,9 +144,9 @@ describe('the parser, against text from its own alphabet', () => {
 
 describe('the parser, against renderings it wrote itself', () => {
 
-    it('either reads or refuses a rendering with one character changed', () => {
+    it('either reads or refuses a rendering with one character changed', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(
                 fc.constantFrom(...RENDERED),
                 fc.nat(),
@@ -159,14 +160,14 @@ describe('the parser, against renderings it wrote itself', () => {
 
                 },
             ),
-            { numRuns: FUZZ_RUNS },
+            seeded(FUZZ_RUNS),
         );
 
     });
 
-    it('means what it writes, for every damaged rendering it accepts', () => {
+    it('means what it writes, for every damaged rendering it accepts', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(
                 fc.constantFrom(...RENDERED),
                 fc.nat(),
@@ -185,7 +186,7 @@ describe('the parser, against renderings it wrote itself', () => {
 
                 },
             ),
-            { numRuns: FUZZ_RUNS },
+            seeded(FUZZ_RUNS),
         );
 
     });

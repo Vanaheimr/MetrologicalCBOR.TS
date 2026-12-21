@@ -46,12 +46,11 @@ publicly which commit was tagged and that it was green when it was.
 runs on a `v*` tag. It has `contents: read` and no secrets at all, so it
 *cannot* publish. It
 
-1. refuses the tag if it does not match the version in `package.json`;
-2. runs `npm run verify`;
-3. runs it again on a bare clone, without fetching the specification — the
-   configuration a publish actually runs in, and the one that broke three
-   attempts at 0.9.1;
-4. rehearses the tarball with `npm pack --dry-run`.
+1. refuses the tag if it does not match the version in `package.json`.
+2. confirms that the checkout has no `spec/` and runs `npm run verify`.
+3. installs the pinned inputs, checks their hashes and reruns `npm run verify`.
+4. generates and uploads `reports/conformance.json` as the `conformance` artifact.
+5. rehearses the tarball with `npm pack --dry-run`.
 
 It answers the question a maintainer has at that exact moment — *is the thing I
 just tagged good?* — and then stops, because the next step is yours. For 0.10.0
@@ -62,14 +61,20 @@ green, and `npm publish` was typed at 20:04.
 
 Every line below runs on your machine. `1.0.0` stands for the version being cut.
 
-**Check what a release checks, plus the one thing it cannot.**
+**Start with a fresh checkout and check both configurations.**
 
 ```bash
+npm ci
 npm run verify
+npm run fetch:spec
+npm run check:spec
+npm run verify
+npm run report:conformance
 ```
 
 ```bash
-npm install --prefix examples && npm run typecheck:examples
+(cd examples && npm install) && npm run typecheck:examples
+npm test -- tests/examples.test.ts
 ```
 
 The second is not optional and not part of `verify`: the examples are a package

@@ -27,7 +27,8 @@
  * The second is the stronger claim, and the one a metrological format lives on.
  */
 
-import fc                        from 'fast-check';
+import { reproducibly } from '../support/stability.js';
+import * as fc from 'fast-check';
 import { describe, expect, it }  from 'vitest';
 
 import { bytesToHex }            from '../../src/cbor/hex.js';
@@ -170,61 +171,61 @@ function same(left: CborValue, right: CborValue): boolean {
 
 describe('round trips', () => {
 
-    it('encode then decode returns the value', () => {
+    it('encode then decode returns the value', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(anyValue, value => {
                 expect(same(decode(encode(value)), value)).toBe(true);
             }),
-            { numRuns: 2000 },
+            reproducibly(2000),
         );
 
     });
 
-    it('decode then encode returns the bytes', () => {
+    it('decode then encode returns the bytes', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(anyValue, value => {
                 const bytes = encode(value);
                 expect(bytesToHex(encode(decode(bytes)))).toBe(bytesToHex(bytes));
             }),
-            { numRuns: 2000 },
+            reproducibly(2000),
         );
 
     });
 
-    it('encoding is a function of the value alone', () => {
+    it('encoding is a function of the value alone', async () => {
 
         // The same value encoded twice gives the same bytes. This is what
         // makes a signature over measurement data reproducible.
-        fc.assert(
+        await fc.assert(
             fc.property(anyValue, value => {
                 expect(bytesToHex(encode(value))).toBe(bytesToHex(encode(value)));
             }),
-            { numRuns: 1000 },
+            reproducibly(1000),
         );
 
     });
 
-    it('integers survive whatever their magnitude', () => {
+    it('integers survive whatever their magnitude', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(fc.bigInt({ min: -(1n << 1024n), max: 1n << 1024n }), value => {
                 const decoded = decode(encode({ type: 'int', value }), { limits: { maxBignumBytes: 256 } });
                 expect(decoded).toStrictEqual({ type: 'int', value });
             }),
-            { numRuns: 2000 },
+            reproducibly(2000),
         );
 
     });
 
-    it('text survives whatever it contains', () => {
+    it('text survives whatever it contains', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(fc.string({ unit: 'binary' }), value => {
                 expect(decode(encode({ type: 'text', value }))).toStrictEqual({ type: 'text', value });
             }),
-            { numRuns: 1000 },
+            reproducibly(1000),
         );
 
     });
@@ -234,12 +235,12 @@ describe('round trips', () => {
 
 describe('arbitrary bytes as input', () => {
 
-    it('are either decoded or rejected, never anything else', () => {
+    it('are either decoded or rejected, never anything else', async () => {
 
         // The decoder faces hostile input by definition. Whatever it is handed,
         // it must terminate with a value or a typed error, and never with a
         // crash, a hang, or a value that does not re-encode to what it read.
-        fc.assert(
+        await fc.assert(
             fc.property(fc.uint8Array({ maxLength: 64 }), input => {
 
                 let decoded;
@@ -254,14 +255,14 @@ describe('arbitrary bytes as input', () => {
                 expect(bytesToHex(encode(decoded))).toBe(bytesToHex(input));
 
             }),
-            { numRuns: 20000 },
+            reproducibly(20000),
         );
 
     });
 
-    it('are decoded or rejected in lenient mode too', () => {
+    it('are decoded or rejected in lenient mode too', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(fc.uint8Array({ maxLength: 64 }), input => {
                 try {
                     decode(input, { strict: false });
@@ -270,7 +271,7 @@ describe('arbitrary bytes as input', () => {
                     expect(error).toBeInstanceOf(Error);
                 }
             }),
-            { numRuns: 20000 },
+            reproducibly(20000),
         );
 
     });

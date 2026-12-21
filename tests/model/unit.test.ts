@@ -41,6 +41,12 @@ const OHM = 'Ω';
 
 describe('exponents', () => {
 
+    it.each([[2 ** 53, 2], [-(2 ** 53), 1], [2, 2 ** 53]])(
+        '§3.2 and §7 reject unsafe components before reducing %s/%s', (n, d) => {
+            expect(codeOf(() => unitExponent(n, d))).toBe('ERR_UNIT_EXPONENT_DENOMINATOR');
+        },
+    );
+
     it('keeps a whole power whole', () => {
         expect(unitExponent(2)).toStrictEqual({ kind: 'integer', value: 2 });
         expect(unitExponent(-2)).toStrictEqual({ kind: 'integer', value: -2 });

@@ -26,6 +26,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { Units }                from '../../src/registry/units.generated.js';
+import { bytesToHex }           from '../../src/cbor/hex.js';
+import { decodeMetrologicalValue, encodeMetrologicalValue } from '../../src/codec/index.js';
 import { decimal, integer }     from '../../src/model/decimal.js';
 import { SIPrefix }             from '../../src/model/prefix.js';
 import { factor, unitById, unitBySymbol, unitExponent, unitProduct } from '../../src/model/unit.js';
@@ -147,6 +149,72 @@ describe('construction', () => {
             (fiveAmpere as unknown as { prefix: number }).prefix = 3;
         }).toThrow();
 
+    });
+
+    it('§3.2 snapshots a product before its caller reuses the factors array', () => {
+        const factors = [factor(unitBySymbol('V')), factor(unitBySymbol('A'))];
+        const unit = unitProduct(factors);
+        const reading = metrologicalValue({ value: integer(5), unit });
+        factors.pop();
+        expect(unit.factors).toHaveLength(2);
+        const bytes = encodeMetrologicalValue(reading, { units: 'preserve' });
+        expect(bytesToHex(bytes)).toBe('D9ACDC8205828261560182614101');
+        expect(decodeMetrologicalValue(bytes).equalsRepresentation(reading)).toBe(true);
+    });
+
+    it('§6 keeps a deep snapshot of caller-owned records, including with() inputs', () => {
+        const value = { kind: 'decimal' as const, mantissa: 50n, exponent: -1 };
+        const aliases = ['volt'];
+        const definition = { ...unitById(Units.Volt).unit, aliases };
+        const written = { form: 'symbol' as const, spelling: 'V' };
+        const unit = { kind: 'named' as const, unit: definition, written };
+        const exponent = { kind: 'rational' as const, numerator: -1, denominator: 2 };
+        const factors = [{ unit, exponent }];
+        const magnitude = { kind: 'int' as const, value: 1n };
+        const stated = { ...uncertainty({ magnitude }), magnitude };
+        const reading = new MetrologicalValue({ value, unit: Object.freeze({ kind: 'product', factors }) })
+            .with({ uncertainty: stated });
+        const before = encodeMetrologicalValue(reading, { units: 'preserve' });
+        value.mantissa = 99n;
+        magnitude.value = 3n;
+        stated.distribution = 'normal';
+        exponent.denominator = 5;
+        written.spelling = 'A';
+        definition.id = Units.Ampere;
+        aliases.push('extra');
+        factors.pop();
+        expect(encodeMetrologicalValue(reading, { units: 'preserve' })).toStrictEqual(before);
+        expect(reading.equalsRepresentation(decodeMetrologicalValue(before))).toBe(true);
+        if (reading.unit.kind !== 'product') throw new Error('Expected product');
+        expect(reading.unit.factors[0]!.unit.unit.aliases).toStrictEqual(['volt']);
+    });
+
+    it('§3.2 snapshots a named unit and validates structural integer exponents', () => {
+        const written = { form: 'symbol' as const, spelling: 'V' };
+        const unit = { ...unitBySymbol('V'), written };
+        const reading = fiveAmpere.with({ unit });
+        const exponent = { kind: 'integer' as const, value: -2 };
+        const power = factor(unit, exponent);
+        written.spelling = 'A';
+        exponent.value = 2 ** 53;
+        expect(bytesToHex(encodeMetrologicalValue(reading, { units: 'preserve' }))).toBe('D9ACDC82056156');
+        expect(power.exponent).toEqual(unitExponent(-2));
+        expect(power.unit.written).toEqual({ form: 'symbol', spelling: 'V' });
+        expect(codeOf(() => factor(unit, exponent))).toBe('ERR_UNIT_EXPONENT_DENOMINATOR');
+    });
+
+    it('freezes nested values and uncertainty fields returned by the model', () => {
+        const unit = unitProduct([factor(unitBySymbol('V'), unitExponent(1, 2))]);
+        const u = uncertainty({
+            magnitude: decimal(5, -2), coverageFactor: integer(2),
+            coverageProbability: decimal(95, -2), degreesOfFreedom: integer(7),
+        });
+        const reading = energy.with({ unit, uncertainty: u });
+        const first = unit.factors[0]!;
+        for (const part of [reading.value, unit, unit.factors, first, first.exponent,
+                            first.unit, first.unit.written, first.unit.unit, first.unit.unit.aliases,
+                            u, u.magnitude, u.coverageFactor, u.coverageProbability, u.degreesOfFreedom])
+            expect(Object.isFrozen(part)).toBe(true);
     });
 
     it('copies with a change, validating the result', () => {

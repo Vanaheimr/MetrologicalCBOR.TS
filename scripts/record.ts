@@ -16,6 +16,7 @@
  */
 
 import { fileURLToPath } from 'node:url';
+import { checkSpec } from './specification.js';
 import { annexFiles, run } from './conformance.js';
 
 // With a profile, use the library's fetched annex. Explicit paths let a
@@ -25,6 +26,7 @@ if (args[0] === '--profile') {
     const [, profile, output] = args;
     if (!profile || !output || args.length !== 3)
         throw new Error('Expected --profile mcbor|json|all <output.json>');
+    checkSpec(fileURLToPath(new URL('../', import.meta.url)));
     const dir = fileURLToPath(new URL('../spec/test-vectors/', import.meta.url));
     run([output, ...annexFiles(profile, dir)]);
 }

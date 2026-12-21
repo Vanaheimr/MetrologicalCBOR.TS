@@ -15,104 +15,22 @@
  * limitations under the License.
  */
 
-/**
- * Fetches the specification into `spec/`.
- *
- *   npm run fetch:spec
- *
- * The specification is maintained in its own repository and is not committed
- * here, so `spec/` is git-ignored and a fresh checkout does not have it.
- * `tests/registry/specification.test.ts` compares the unit registry against the
- * document entry by entry where it is present, and skips where it is not — so
- * running this first is what turns that suite from skipped into enforced.
- *
- * The specification is the authority. This script never writes to the registry;
- * where the two disagree, the test fails and a human decides which one is wrong.
- */
+import { fileURLToPath } from 'node:url';
+import { checkSpec, fetchSpec } from './specification.js';
 
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join }            from 'node:path';
-import { fileURLToPath }            from 'node:url';
+const args = process.argv.slice(2);
 
-const ROOT   = join(dirname(fileURLToPath(import.meta.url)), '..');
-const TARGET = join(ROOT, 'spec');
-
-const BASE = 'https://raw.githubusercontent.com/OpenChargingTechnology/Whitepapers/master/MetrologicalCBOR';
-
-const DOCUMENTS = [
-    'README.md',
-    'IANA-registration.md',
-    'tag-44252-signed-example.md',
-    'metrological-text.md',
-] as const;
-
-// The machine-readable conformance annex: golden encodings, must-reject
-// inputs, text renderings and the JSON conversion. `tests/spec-vectors.test.ts`
-// executes every normative entry where these are present.
-const VECTORS = [
-    'test-vectors/values.json',
-    'test-vectors/values-invalid.json',
-    'test-vectors/documents.json',
-    'test-vectors/json-to-cbor.json',
-] as const;
-
-async function main(): Promise<number> {
-
-    mkdirSync(TARGET, { recursive: true });
-    mkdirSync(join(TARGET, 'test-vectors'), { recursive: true });
-
-    console.log(`Fetching the specification from\n  ${BASE}\n`);
-
-    for (const document of [...DOCUMENTS, ...VECTORS]) {
-
-        const url = `${BASE}/${document}`;
-
-        let response: Response;
-        try {
-            response = await fetch(url);
-        }
-        catch (error) {
-            console.error(`  ${document}: ${error instanceof Error ? error.message : String(error)}`);
-            return 1;
-        }
-
-        if (!response.ok) {
-            console.error(`  ${document}: HTTP ${String(response.status)} ${response.statusText}`);
-            return 1;
-        }
-
-        const text = await response.text();
-
-        if (document.endsWith('.json')) {
-
-            // A vector file is a JSON object naming its suite.
-            try {
-                const parsed = JSON.parse(text) as { suite?: unknown };
-                if (typeof parsed.suite !== 'string')
-                    throw new Error('no "suite" field');
-            }
-            catch (error) {
-                console.error(`  ${document}: does not look like a vector file (${error instanceof Error ? error.message : String(error)})`);
-                return 1;
-            }
-
-        }
-        else if (!text.startsWith('#')) {
-            console.error(`  ${document}: does not look like the expected Markdown document`);
-            return 1;
-        }
-
-        // Written with the line endings of the source, so that the working copy
-        // is byte-identical to the document the registry is compared against.
-        writeFileSync(join(TARGET, document), text, 'utf8');
-
-        console.log(`  ${document.padEnd(34)} ${String(text.length).padStart(6)} characters`);
-
+async function main(): Promise<void> {
+    const dir = fileURLToPath(new URL('../', import.meta.url));
+    if (args.length === 1 && (args[0] === '--check' || args[0] === '--if-present')) {
+        const commit = checkSpec(dir, args[0] === '--if-present');
+        console.log(commit ? 'Verified specification ' + commit : 'Bare checkout. No specification installed.');
+        return;
     }
-
-    console.log('\nWrote spec/. Run: npm run test');
-    return 0;
-
+    if (args.length && (args.length !== 2 || args[0] !== '--update'))
+        throw new Error('Usage: fetch-spec.ts [--check | --if-present | --update <commit SHA>]');
+    const commit = await fetchSpec(dir, args[1]);
+    console.log('Installed specification ' + commit);
 }
 
-process.exit(await main());
+await main();

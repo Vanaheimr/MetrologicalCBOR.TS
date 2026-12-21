@@ -234,6 +234,18 @@ function readNumberText(text: string): DecimalNumber {
 }
 
 
+// A sign is only legal at the start. parseInt alone would read ³⁻¹ as 3.
+function superscriptInteger(written: string): number {
+
+    const digits = fromSuperscript(written);
+    if (digits === undefined || !/^[+-]?\d+$/.test(digits))
+        throw syntax(`${JSON.stringify(written)} is not a superscript integer.`);
+
+    return Number.parseInt(digits, 10);
+
+}
+
+
 function readScale(text: string): { prefix: number; rest: string } {
 
     const match = SCALE.exec(text);
@@ -243,13 +255,11 @@ function readScale(text: string): { prefix: number; rest: string } {
 
     const written = invariant(match[1], 'the exponent of a factor of ten');
 
-    // The caret form carries its own marker; anything else the pattern let
-    // through is made of the characters fromSuperscript reads, all of them.
-    const digits = written.startsWith('^')
-                       ? written.slice(1).trim()
-                       : invariant(fromSuperscript(written), 'the digits of a superscript exponent');
+    const prefix = written.startsWith('^')
+                       ? Number.parseInt(written.slice(1).trim(), 10)
+                       : superscriptInteger(written);
 
-    return { prefix: Number.parseInt(digits, 10), rest: text.slice(match[0].length) };
+    return { prefix, rest: text.slice(match[0].length) };
 
 }
 
@@ -260,10 +270,10 @@ function readScale(text: string): { prefix: number; rest: string } {
 
 function readUnit(text: string, registry: UnitRegistry): { unit: UnitRef; prefix: number } {
 
-    const tokens = text.split(FACTOR_SEPARATOR).filter(each => each !== '');
+    const tokens = text.split(FACTOR_SEPARATOR);
 
-    if (tokens.length === 0)
-        throw syntax(`${JSON.stringify(text)} is not a unit.`);
+    if (tokens.includes(''))
+        throw syntax(`${JSON.stringify(text)} contains an empty unit factor.`);
 
     // Annotated, because the constant is a literal type and the prefix a
     // token further down is not.
@@ -331,17 +341,9 @@ function splitExponent(token: string): { symbol: string; exponent: UnitExponent 
 
     if (superscript !== null) {
 
-        const digits = fromSuperscript(superscript[0]);
-
-        // Checked rather than parsed leniently: `3-1` is what the two
-        // superscripts of `m^3^-1` would run together into, and parseInt would
-        // read that as 3 without complaint.
-        if (digits === undefined || !/^[+-]?\d+$/.test(digits))
-            throw syntax(`${JSON.stringify(token)} has a superscript that is not a number.`);
-
         return {
             symbol:   token.slice(0, superscript.index),
-            exponent: unitExponent(Number.parseInt(digits, 10)),
+            exponent: unitExponent(superscriptInteger(superscript[0])),
         };
 
     }
@@ -517,5 +519,5 @@ function readExtensions(extensions: readonly string[]): StatedExtensions {
 
 
 function syntax(message: string): ValueError {
-    return new ValueError('ERR_TEXT_SYNTAX', message, { clause: '3' });
+    return new ValueError('ERR_TEXT_SYNTAX', message, { clause: '2.1' });
 }

@@ -22,12 +22,12 @@ jobs:
       fail-fast: false
       matrix:
         os:   [ubuntu-latest]
-        node: ['20', '22', '24']
+        node: ['24', '26']
         include:
           - os:   windows-latest
-            node: '22'
+            node: '24'
           - os:   macos-latest
-            node: '22'
+            node: '24'
 
     steps:
       - uses: actions/checkout@v7
@@ -40,7 +40,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Fetch the specification
+      - name: Fetch the pinned specification
         # The specification lives in its own repository and is not committed
         # here. With it present the conformance suite compares the unit
         # registry against the document entry by entry; without it that suite
@@ -72,7 +72,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
 
       - run: npm ci
@@ -84,7 +84,7 @@ jobs:
       #
       # Nothing enforced that promise. The matrix job above fetches the document
       # first, so it never exercised the path, and the gap surfaced where it
-      # costs the most: the release workflow does not fetch either, and a suite
+      # costs the most: the release workflow used to skip the fetch, and a suite
       # that was supposed to skip read the file at collection time and threw.
       # Two releases failed before anyone was looking at the right thing.
       - name: Verify on a bare clone
@@ -100,7 +100,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
 
       - run: npm ci
@@ -112,7 +112,8 @@ jobs:
         # library to test a data format. Installed here, the signature example
         # verifies the four signatures over the specification's worked record
         # instead of skipping.
-        run: npm install --prefix examples
+        working-directory: examples
+        run: npm install
 
       - name: Type check the examples
         # Not part of `npm run verify`: the root configuration cannot resolve a
@@ -133,7 +134,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
 
       - run: npm ci

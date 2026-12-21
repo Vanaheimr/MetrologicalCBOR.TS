@@ -30,6 +30,6 @@
  * registration was recorded — it was not, so the insurance was never called
  * on, and this is now simply where the number lives.
  *
- * @see {@link https://github.com/Vanaheimr/MetrologicalCBOR.TS/blob/master/spec/README.md | The specification}, Section 8
+ * @see {@link https://github.com/OpenChargingTechnology/Whitepapers/blob/master/MetrologicalCBOR/README.md | The specification}, Section 8
  */
 export const METROLOGICAL_VALUE_TAG = 44252;

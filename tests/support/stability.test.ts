@@ -33,7 +33,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { assertStable, PROPERTY_SEED, reproducibly } from './stability.js';
+import { assertStable, PROPERTY_SCALE, PROPERTY_SEED, propertySeed, reproducibly, seeded } from './stability.js';
 
 
 /** A computation that behaves differently on each call, from a script. */
@@ -148,8 +148,18 @@ describe('reproducibly', () => {
 
     it('pins the seed, so a red run can be run again', () => {
 
-        expect(reproducibly(20_000)).toStrictEqual({ numRuns: 20_000, seed: PROPERTY_SEED });
+        expect(reproducibly(20_000)).toStrictEqual({
+            numRuns: Math.max(1, Math.round(20_000 * PROPERTY_SCALE)), seed: PROPERTY_SEED,
+        });
+        expect(seeded(2_000)).toStrictEqual({ numRuns: 2_000, seed: PROPERTY_SEED });
 
+    });
+
+    it('accepts zero and signed replay seeds and rejects malformed overrides', () => {
+        expect(propertySeed('0')).toBe(0);
+        expect(propertySeed('-1234')).toBe(-1234);
+        for (const invalid of [undefined, '', '12oops', '1e6', '1.2', '9007199254740992'])
+            expect(propertySeed(invalid)).toBe(20_260_819);
     });
 
     it('has a seed that is an integer, whatever the environment said', () => {

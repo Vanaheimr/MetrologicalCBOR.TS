@@ -24,7 +24,7 @@
  * conversion, and is tested as such in conversion.test.ts rather than here.
  */
 
-import fc                        from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, it }          from 'vitest';
 
 import { bytesToHex }            from '../../src/cbor/hex.js';
@@ -163,8 +163,8 @@ const AS_SPECIFIED = { readings: 'auto' } as const;
 
 describe('the profile round-trips', () => {
 
-    it('normalizes only explicit unity in a nested reading', () => {
-        fc.assert(fc.property(readingOptions, fc.integer({ min: 0, max: 12 }), (options, scale) => {
+    it('normalizes only explicit unity in a nested reading', async () => {
+        await fc.assert(fc.property(readingOptions, fc.integer({ min: 0, max: 12 }), (options, scale) => {
             const magnitude = options.uncertainty?.magnitude ?? integer(1);
             const document = (u: ReturnType<typeof uncertainty>) => encodeCbor({
                 type: 'array', items: [metrologicalValueToCbor(metrologicalValue({ ...options, uncertainty: u }))],
@@ -177,9 +177,9 @@ describe('the profile round-trips', () => {
         }), reproducibly(2000));
     });
 
-    it('a document comes back byte-identical', () => {
+    it('a document comes back byte-identical', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(anyDocument, document => {
                 const bytes = encodeCbor(document);
                 assertStable(() => bytesToHex(jsonToMcbor(mcborToJson(bytes), AS_SPECIFIED)),
@@ -191,9 +191,9 @@ describe('the profile round-trips', () => {
 
     });
 
-    it('the JSON survives being written and read as text', () => {
+    it('the JSON survives being written and read as text', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(anyDocument, document => {
 
                 const bytes = encodeCbor(document);
@@ -214,9 +214,9 @@ describe('the profile round-trips', () => {
 
     });
 
-    it('every reading in it keeps its decimal scale', () => {
+    it('every reading in it keeps its decimal scale', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(anyReading, reading => {
                 const bytes = encodeCbor(reading);
                 assertStable(() => bytesToHex(jsonToMcbor(mcborToJson(bytes), AS_SPECIFIED)),

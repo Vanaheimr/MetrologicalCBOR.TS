@@ -33,6 +33,7 @@
  * spelling difference, it is an ambiguity about what the data says.
  */
 
+import { failAt, located, type Step } from './location.js';
 import { CborError }                            from '../errors.js';
 import { bytesToHex, compareBytes, hexToBytes } from './hex.js';
 import { resolveLimits }                       from './limits.js';
@@ -47,7 +48,8 @@ const TAG_NEGATIVE_BIGNUM = 3n;
 
 const BREAK = 0xFF;
 
-const decoder = new TextDecoder('utf-8', { fatal: true });
+// A leading U+FEFF is part of the CBOR string, even at a chunk boundary.
+const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 
 /**
@@ -95,7 +97,7 @@ export function decode(bytes: Uint8Array, options?: DecodeOptions): CborValue {
     if (bytesRead !== bytes.length)
         throw new CborError('ERR_CBOR_TRAILING_DATA',
                             `${String(bytes.length - bytesRead)} bytes follow the decoded item.`,
-                            { offset: bytesRead });
+                            { offset: bytesRead, cborPath: [], clause: '5.1' });
 
     return value;
 
@@ -150,13 +152,22 @@ class ByteReader {
     }
 
 
-    read(depth: number): CborValue {
+    read(depth: number, step?: Step): CborValue {
+        const start = this.#offset;
+        try {
+            return located(this.#readItem(depth), start);
+        } catch (error) {
+            failAt(error, undefined, step);
+        }
+    }
+
+
+    #readItem(depth: number): CborValue {
 
         if (depth > this.limits.maxDepth)
             throw this.#limit(`Nesting deeper than ${String(this.limits.maxDepth)} levels.`);
 
-        if (++this.#items > this.limits.maxItems)
-            throw this.#limit(`More than ${String(this.limits.maxItems)} data items.`);
+        this.#countItem();
 
         const start   = this.#offset;
         const initial = this.#u8();
@@ -169,7 +180,7 @@ class ByteReader {
             return this.#readMajor7(ai, start);
 
         if (ai === 31)
-            return this.#readIndefinite(major, start);
+            return this.#readIndefinite(major, start, depth);
 
         const argument = this.#readArgument(ai, start);
 
@@ -192,7 +203,7 @@ class ByteReader {
                 return this.#readArray(this.#length(argument, this.limits.maxArrayItems, 'array'), depth);
 
             case 5:
-                return this.#readMap(this.#length(argument, this.limits.maxMapPairs, 'map'), depth, start);
+                return this.#readMap(this.#length(argument, this.limits.maxMapPairs, 'map'), depth);
 
             case 6:
                 return this.#readTag(argument, depth, start);
@@ -294,24 +305,24 @@ class ByteReader {
         const items: CborValue[] = [];
 
         for (let index = 0; index < count; index++)
-            items.push(this.read(depth + 1));
+            items.push(this.read(depth + 1, index));
 
         return { type: 'array', items };
 
     }
 
 
-    #readMap(pairs: number, depth: number, start: number): CborValue {
+    #readMap(pairs: number, depth: number): CborValue {
 
         const entries: CborEntry[] = [];
 
         for (let index = 0; index < pairs; index++) {
             const key   = this.read(depth + 1);
-            const value = this.read(depth + 1);
+            const value = this.read(depth + 1, key);
             entries.push([key, value]);
         }
 
-        this.#checkKeys(entries, start);
+        this.#checkKeys(entries);
 
         return { type: 'map', entries };
 
@@ -329,7 +340,7 @@ class ByteReader {
      * neighbours: in a map that is not sorted, two occurrences of the same key
      * need not be adjacent.
      */
-    #checkKeys(entries: readonly CborEntry[], start: number): void {
+    #checkKeys(entries: readonly CborEntry[]): void {
 
         if (entries.length < 2)
             return;
@@ -337,14 +348,14 @@ class ByteReader {
         const encoded = entries.map(([key]) => encode(key));
         const seen    = new Set<string>();
 
-        for (const key of encoded) {
+        for (const [index, key] of encoded.entries()) {
 
             const spelling = bytesToHex(key);
 
             if (seen.has(spelling))
-                throw new CborError('ERR_CBOR_DUPLICATE_KEY',
-                                    'A map contains the same key twice.',
-                                    { clause: '5.6', offset: start });
+                failAt(new CborError('ERR_CBOR_DUPLICATE_KEY',
+                                     'A map contains the same key twice.',
+                                     { clause: '5.6' }), entries[index]![0], entries[index]![0]);
 
             seen.add(spelling);
 
@@ -359,9 +370,9 @@ class ByteReader {
             const current  = encoded[index];
 
             if (previous !== undefined && current !== undefined && compareBytes(previous, current) > 0)
-                throw new CborError('ERR_CBOR_UNSORTED_KEYS',
-                                    'The keys of a map are not in bytewise lexicographic order.',
-                                    { clause: '4.2.1', offset: start });
+                failAt(new CborError('ERR_CBOR_UNSORTED_KEYS',
+                                     'The keys of a map are not in bytewise lexicographic order.',
+                                     { clause: '4.2.1' }), entries[index]![0], entries[index]![0]);
 
         }
 
@@ -379,7 +390,7 @@ class ByteReader {
      */
     #readTag(tag: bigint, depth: number, start: number): CborValue {
 
-        const value = this.read(depth + 1);
+        const value = this.read(depth + 1, tag);
 
         if ((tag === TAG_POSITIVE_BIGNUM || tag === TAG_NEGATIVE_BIGNUM) && value.type === 'bytes')
             return this.#foldBignum(tag, value.value, start);
@@ -483,7 +494,7 @@ class ByteReader {
      * lenient mode reads them and yields the same model a definite-length
      * encoding would have yielded.
      */
-    #readIndefinite(major: number, start: number): CborValue {
+    #readIndefinite(major: number, start: number, depth: number): CborValue {
 
         if (this.strict)
             throw new CborError('ERR_CBOR_INDEFINITE_LENGTH',
@@ -497,8 +508,11 @@ class ByteReader {
 
             case 4: {
                 const items: CborValue[] = [];
-                while (!this.#atBreak())
-                    items.push(this.read(1));
+                while (!this.#atBreak()) {
+                    if (items.length >= this.limits.maxArrayItems)
+                        throw this.#limit(`More than ${String(this.limits.maxArrayItems)} array elements.`);
+                    items.push(this.read(depth + 1, items.length));
+                }
                 this.#u8();
                 return { type: 'array', items };
             }
@@ -506,13 +520,15 @@ class ByteReader {
             case 5: {
                 const entries: CborEntry[] = [];
                 while (!this.#atBreak()) {
-                    const key = this.read(1);
+                    if (entries.length >= this.limits.maxMapPairs)
+                        throw this.#limit(`More than ${String(this.limits.maxMapPairs)} map pairs.`);
+                    const key = this.read(depth + 1);
                     if (this.#atBreak())
                         throw this.#malformed('An indefinite-length map ended between a key and its value.', start);
-                    entries.push([key, this.read(1)]);
+                    entries.push([key, this.read(depth + 1, key)]);
                 }
                 this.#u8();
-                this.#checkKeys(entries, start);
+                this.#checkKeys(entries);
                 return { type: 'map', entries };
             }
 
@@ -531,6 +547,7 @@ class ByteReader {
 
         while (!this.#atBreak()) {
 
+            this.#countItem();
             const chunkStart = this.#offset;
             const initial    = this.#u8();
 
@@ -568,6 +585,7 @@ class ByteReader {
 
         while (!this.#atBreak()) {
 
+            this.#countItem();
             const chunkStart = this.#offset;
             const initial    = this.#u8();
 
@@ -590,6 +608,13 @@ class ByteReader {
 
         return out;
 
+    }
+
+
+    // Even empty string chunks consume a header and processing time.
+    #countItem(): void {
+        if (++this.#items > this.limits.maxItems)
+            throw this.#limit(`More than ${String(this.limits.maxItems)} data items.`);
     }
 
 
@@ -629,7 +654,9 @@ class ByteReader {
     #readBytes(length: number): Uint8Array {
         const start = this.#offset;
         this.#offset += length;
-        return this.bytes.slice(start, this.#offset);
+        // Buffer.slice() aliases the input. Copy the selected range for every
+        // Uint8Array subclass so callers can immediately reuse the input.
+        return new Uint8Array(this.bytes.subarray(start, this.#offset));
     }
 
 

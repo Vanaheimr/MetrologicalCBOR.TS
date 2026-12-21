@@ -26,9 +26,9 @@ never heard of the tag still sees a well-formed array of standard numbers.
 - [docs/conformance.md](https://github.com/Vanaheimr/MetrologicalCBOR.TS/blob/master/docs/conformance.md) maps every normative clause to the
 code that enforces it and the test that proves it, and the four signatures over
 the specification's worked record verify against bytes this library produced.
-- [Cross-Implementation Conformance Test Suite](https://github.com/Vanaheimr/MCBORConformanceTests)
-then compared this library against the [C# reference implementation](https://github.com/Vanaheimr/Styx/tree/master/Styx/Illias/CBOR), and the
-[specification](https://github.com/OpenChargingTechnology/Whitepapers/tree/master/MetrologicalCBOR) decided every point on which the two disagreed.
+- [MCBORConformanceTests](https://github.com/Vanaheimr/MCBORConformanceTests) checks this TypeScript library,
+  [MetrologicalCBOR.NET](https://github.com/Vanaheimr/MetrologicalCBOR.NET) (C#), [MetrologicalCBOR.PY](https://github.com/Vanaheimr/MetrologicalCBOR.PY) (Python) and
+  [MetrologicalCBOR.RS](https://github.com/Vanaheimr/MetrologicalCBOR.RS) (Rust) against the same specification.
 
 
 ## Installation
@@ -37,7 +37,7 @@ then compared this library against the [C# reference implementation](https://git
 npm install @vanaheimr/metrological-cbor
 ```
 
-Node 20 or newer. No runtime dependencies. ESM and CommonJS, with type
+Node.js 24.11.0 or newer. No runtime dependencies. ESM and CommonJS, with type
 declarations.
 
 ## Reading and writing a metrological value
@@ -97,9 +97,11 @@ factor equal to one, so `(5 ±1) V, k=1.00` becomes `(5 ±1) V`. A stated
 explicit factor of one. A trip through text or JSON makes it implicit.
 Keep the original bytes when verifying signatures.
 
-What JSON cannot hold exactly is refused rather than rounded: an integer beyond
-2^53 is an error, not the nearest double. Byte strings, floats and dates
-convert one way, and say so.
+The JavaScript tree APIs `jsonToCbor` and `jsonToMcbor` reject integer
+numbers outside ±(2^53 − 1) with `ERR_JSON_PRECISION`. Pass the original
+JSON text to preserve larger integers. Once `JSON.parse` has rounded a
+number, the original digits cannot be recovered. Byte strings, floats and
+dates can also lose their original form during conversion.
 
 For exact JSON number tokens use `jsonTextToMcbor`. Its limit is 1,000
 mantissa digits, including trailing zeros and any zeros added when expanding
@@ -123,6 +125,32 @@ jsonToMcbor(json, { readings: (text, path) => path.at(-1) === 'energy' }); // or
 a document nobody described and what the round trip above needs. Its hazard is
 the documented one: a free-text field holding `"1 h"` becomes one hour. An
 application with a schema should use the predicate.
+
+### Strict JSON conversion and diagnostics
+
+`mcborToJson` and `mcborToJsonText` use the same options. The direct
+`decodeMetrologicalValue` API remains strict by default.
+
+| JSON conversion options | Deterministic CBOR bytes | Canonical tag 44252 readings |
+| --- | --- | --- |
+| Omitted or only `cbor.limits` | No | No |
+| `{ strict: true }` or `{ cbor: { strict: true } }` | Yes | Yes |
+| `{ strict: true, cbor: { strict: false } }` | No | Yes |
+| `{ strict: false, cbor: { strict: true } }` | Yes | No |
+
+A decoded tree permits only the reading check. Pass original bytes to check
+the wire encoding. Duplicate keys and invalid readings such as unknown units
+are rejected in either mode.
+
+`McborError` keeps its original class and `code`. Where available,
+`specification` and `clause` identify the rule, `offset` counts bytes from
+zero in CBOR or UTF-8 JSON text, and `cborPath` uses the segments of `walk()`.
+The RFC 6901 `jsonPointer` points to the enclosing JSON value. A reading
+occupies one JSON string, so only the CBOR path can locate its unit or prefix.
+For example, the unit of a reading at `/meters/0` adds tag 44252 and array
+index 1 to the CBOR path. Hand-built trees have no source offsets.
+`JSON.stringify(error)` uses `toJSON()` to render tag numbers as decimal
+strings and map keys in CBOR diagnostic notation.
 
 ## A reading as text
 
@@ -223,6 +251,12 @@ const extended = registry.withPrivateUnits({
 });
 ```
 
+Use the same registry or an extension of it when comparing private units.
+Independent registrations are distinct even if their IDs, symbols and names
+match. This also applies to powers and products. Two parties must agree on
+the registry outside the encoded document. Private symbols and aliases must
+be [unambiguous text tokens](https://github.com/Vanaheimr/MetrologicalCBOR.TS/blob/master/docs/text-format.md).
+
 ## Signing it
 
 The library does no cryptography and never will. Signing belongs to COSE, and a
@@ -311,10 +345,29 @@ on — daily for the development tooling, in one, and weekly for the examples'
 like any other change. The library itself has no runtime dependency for it to
 update.
 
-The specification lives in
-[its own repository](https://github.com/OpenChargingTechnology/Whitepapers/tree/master/MetrologicalCBOR)
-and is not committed here — `npm run fetch:spec` retrieves it, and the suites
-that compare against it skip rather than fail where it is absent.
+The [specification lock](https://github.com/Vanaheimr/MetrologicalCBOR.TS/blob/master/spec.lock.json)
+pins one Whitepapers commit and SHA-256 digests of four documents and four
+annex suites. A fresh checkout can run `npm run verify` without `spec/`.
+Once present, the complete snapshot has to match the lock.
+
+```bash
+npm run fetch:spec
+npm run check:spec
+npm run check:consistency
+npm run report:conformance
+```
+
+Only the fetch needs network access after installation. The local JSON report
+in `reports/conformance.json` links matrix rows, tests, case outcomes and
+input hashes. The tag workflow saves it as a build artifact. See the
+[conformance matrix](https://github.com/Vanaheimr/MetrologicalCBOR.TS/blob/master/docs/conformance.md)
+for scope and the [contribution guide](https://github.com/Vanaheimr/MetrologicalCBOR.TS/blob/master/CONTRIBUTING.md)
+for deliberate specification updates.
+
+All fast-check suites use seed `20260819` by default. To replay a nightly run,
+set `MCBOR_PROPERTY_SEED` to the workflow run number. `MCBOR_PROPERTY_RUNS`
+scales round-trip and decimal properties. Fuzz sizes and acceptance samples
+remain independent of that multiplier.
 
 ### Recording conformance results
 
@@ -332,7 +385,8 @@ documents and JSON-to-CBOR conversion. For explicitly pinned input files use
 `npm run conformance -- --protocol 1 result.json path/to/values.json`.
 The runner records observations, the package, Node.js and protocol versions and
 SHA-256 digests of the input files in order. The comparison project supplies
-additional suites, exchanges results with C# and Python and evaluates conformance.
+additional suites, exchanges results across TypeScript, C#, Python and Rust,
+and evaluates conformance.
 
 ### Performance and independent verification
 
@@ -363,29 +417,16 @@ in a library that parses signed, legally relevant measurement data.
 
 ## Publishing
 
-```
-# After merging the version bump and changelog for 0.13.0 into master
-git tag -s v0.13.0 -m "v0.13.0"
-git push origin master v0.13.0
-git push git1 master v0.13.0
-git push git2 master v0.13.0
-
-npm run verify
-npm pack --dry-run
-npm pack
-npm login
-npm whoami
-npm publish
-```
-
+The tag workflow verifies the bare checkout and the locked specification.
+Publishing is manual with MFA. Follow [the release checklist](https://github.com/Vanaheimr/MetrologicalCBOR.TS/blob/master/docs/releasing.md).
 
 ## Related
 
-- [MetrologicalCBOR.PY](https://github.com/Vanaheimr/MetrologicalCBOR.PY) implements the measurement and JSON profiles in Python.
-
+- [MetrologicalCBOR.NET](https://github.com/Vanaheimr/MetrologicalCBOR.NET) — C# reference implementation for .NET.
+- [MetrologicalCBOR.PY](https://github.com/Vanaheimr/MetrologicalCBOR.PY) — Python implementation.
+- [MetrologicalCBOR.RS](https://github.com/Vanaheimr/MetrologicalCBOR.RS) — Rust implementation.
 - IANA [CBOR tag 44252](https://www.iana.org/assignments/cbor-tags) assignment
 - The official [Metrological CBOR Specification](https://github.com/OpenChargingTechnology/Whitepapers/tree/master/MetrologicalCBOR) on GitHub.
-- [C# reference implementation](https://github.com/Vanaheimr/Styx/tree/master/Styx/Illias/CBOR) of the Metrological CBOR specification.
 - [Cross-Implementation Conformance Test Suite](https://github.com/Vanaheimr/MCBORConformanceTests)
 - [RFC 8949](https://www.rfc-editor.org/rfc/rfc8949) CBOR specification
 - [RFC 9052](https://www.rfc-editor.org/rfc/rfc9052) COSE specification for signing the result

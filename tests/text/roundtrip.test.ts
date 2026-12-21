@@ -24,8 +24,9 @@
  * encodes to anyway once it is not being preserved on purpose.
  */
 
+import { reproducibly } from '../support/stability.js';
 import { afterText }             from '../support/after-text.js';
-import fc                        from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it }  from 'vitest';
 
 import { bytesToHex }            from '../../src/cbor/hex.js';
@@ -102,55 +103,55 @@ const anyValue: fc.Arbitrary<MetrologicalValue> = fc.record({
 
 describe('text is a second encoding of a reading', () => {
 
-    it('reading it back produces the canonical text encoding', () => {
+    it('reading it back produces the canonical text encoding', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(anyValue, value => {
                 const text = formatMetrologicalValue(value);
                 expect(bytesToHex(encodeMetrologicalValue(parseMetrologicalValue(text))))
                     .toBe(bytesToHex(encodeMetrologicalValue(afterText(value))));
             }),
-            { numRuns: 100_000 },
+            reproducibly(100_000),
         );
 
     });
 
-    it('the ASCII output says the same thing', () => {
+    it('the ASCII output says the same thing', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(anyValue, value => {
                 const text = formatMetrologicalValue(value, { ascii: true });
                 expect(bytesToHex(encodeMetrologicalValue(parseMetrologicalValue(text))))
                     .toBe(bytesToHex(encodeMetrologicalValue(afterText(value))));
             }),
-            { numRuns: 50_000 },
+            reproducibly(50_000),
         );
 
     });
 
-    it('writing is a function of the reading alone', () => {
+    it('writing is a function of the reading alone', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(anyValue, value => {
                 expect(formatMetrologicalValue(value)).toBe(formatMetrologicalValue(value));
             }),
-            { numRuns: 5000 },
+            reproducibly(5000),
         );
 
     });
 
-    it('writing what was read reproduces the text', () => {
+    it('writing what was read reproduces the text', async () => {
 
         // The canonical text is a fixed point: parsing it and writing it again
         // must not drift, or a document would change shape each time it passed
         // through JSON.
-        fc.assert(
+        await fc.assert(
             fc.property(anyValue, value => {
                 const once  = formatMetrologicalValue(value);
                 const twice = formatMetrologicalValue(parseMetrologicalValue(once));
                 expect(twice).toBe(once);
             }),
-            { numRuns: 50_000 },
+            reproducibly(50_000),
         );
 
     });
@@ -160,9 +161,9 @@ describe('text is a second encoding of a reading', () => {
 
 describe('arbitrary text as input', () => {
 
-    it('is either read or rejected, never anything else', () => {
+    it('is either read or rejected, never anything else', async () => {
 
-        fc.assert(
+        await fc.assert(
             fc.property(fc.string({ maxLength: 24 }), input => {
 
                 let value;
@@ -180,7 +181,7 @@ describe('arbitrary text as input', () => {
                     .toBe(bytesToHex(encodeMetrologicalValue(afterText(value))));
 
             }),
-            { numRuns: 20_000 },
+            reproducibly(20_000),
         );
 
     });

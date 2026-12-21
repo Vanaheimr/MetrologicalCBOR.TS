@@ -33,6 +33,7 @@
  */
 
 import { ValueError } from '../errors.js';
+import { freezeModel, isSnapshot } from './immutable.js';
 
 
 /** A reading written as a plain CBOR integer: major type 0 or 1. */
@@ -104,7 +105,7 @@ export function integer(value: bigint | number): IntegerNumber {
 
     checkMantissaDigits(magnitudeDigits(exact));
 
-    return { kind: 'int', value: exact };
+    return freezeModel({ kind: 'int', value: exact });
 
 }
 
@@ -132,8 +133,16 @@ export function decimal(mantissa: bigint | number, exponent: number): DecimalFra
                              `The decimal exponent ${String(exponent)} is beyond the supported range of +/-${String(MAX_DECIMAL_EXPONENT)}.`,
                              { clause: '7' });
 
-    return { kind: 'decimal', mantissa: exact, exponent };
+    return freezeModel({ kind: 'decimal', mantissa: exact, exponent });
 
+}
+
+
+/** Copy a caller-supplied number before storing it in a reading. */
+export function snapshotDecimal(value: DecimalNumber): DecimalNumber {
+    if (isSnapshot(value))
+        return value;
+    return value.kind === 'int' ? integer(value.value) : decimal(value.mantissa, value.exponent);
 }
 
 
@@ -199,13 +208,13 @@ export function isNegative(value: DecimalNumber): boolean {
 /** The reading with its sign flipped, keeping its scale. */
 export function negate(value: DecimalNumber): DecimalNumber {
     return value.kind === 'int'
-               ? { kind: 'int', value: -value.value }
-               : { kind: 'decimal', mantissa: -value.mantissa, exponent: value.exponent };
+               ? freezeModel({ kind: 'int', value: -value.value })
+               : freezeModel({ kind: 'decimal', mantissa: -value.mantissa, exponent: value.exponent });
 }
 
 /** The magnitude of the reading, keeping its scale. */
 export function absoluteValue(value: DecimalNumber): DecimalNumber {
-    return isNegative(value) ? negate(value) : value;
+    return isNegative(value) ? negate(value) : snapshotDecimal(value);
 }
 
 

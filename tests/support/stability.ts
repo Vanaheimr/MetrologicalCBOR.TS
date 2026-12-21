@@ -46,7 +46,7 @@
 
 
 /**
- * The seed every property in this suite runs from.
+ * The seed shared by every property, fuzz run and acceptance sample.
  *
  * `fc.assert` defaults to a seed derived from the clock, which means a failure
  * is a failure of *that* run and of no other: the inputs are gone the moment
@@ -56,13 +56,21 @@
  *
  * The exploring is not given up, only moved to where nobody is waiting for it:
  * the nightly job sets `MCBOR_PROPERTY_SEED` to its own run identifier, so
- * every night walks a different twenty thousand documents and any night that
+ * every night explores a different corpus and any night that
  * goes red names the seed that did it.
  */
-export const PROPERTY_SEED: number = (() => {
-    const stated = Number.parseInt(process.env['MCBOR_PROPERTY_SEED'] ?? '', 10);
-    return Number.isSafeInteger(stated) ? stated : 20_260_819;
-})();
+export const PROPERTY_SEED = propertySeed(process.env['MCBOR_PROPERTY_SEED']);
+
+/** Reject partial numeric strings as well as seeds that would lose precision. */
+export function propertySeed(input?: string): number {
+    const seed = Number(input);
+    return input !== undefined && /^-?\d+$/.test(input) && Number.isSafeInteger(seed) ? seed : 20_260_819;
+}
+
+/** Fixed sample sizes for fuzzing and acceptance floors, independent of property scaling. */
+export function seeded(numRuns: number): { numRuns: number; seed: number } {
+    return { numRuns, seed: PROPERTY_SEED };
+}
 
 
 /**
@@ -70,7 +78,7 @@ export const PROPERTY_SEED: number = (() => {
  *
  * `MCBOR_PROPERTY_RUNS` **scales** each property's own count rather than
  * replacing it, which is the difference between a sweep and a distortion: the
- * three properties here were given different counts on purpose, and a flat
+ * properties were given different counts on purpose, and a flat
  * override would silently make the cheap ones as expensive as the dear one
  * while telling nobody. A multiplier keeps the proportions and still lets an
  * investigation ask for a hundred times the search.
@@ -90,7 +98,7 @@ export const PROPERTY_SCALE: number = (() => {
  * @param numRuns How many cases to run, before {@link PROPERTY_SCALE}.
  */
 export function reproducibly(numRuns: number): { numRuns: number; seed: number } {
-    return { numRuns: Math.max(1, Math.round(numRuns * PROPERTY_SCALE)), seed: PROPERTY_SEED };
+    return seeded(Math.max(1, Math.round(numRuns * PROPERTY_SCALE)));
 }
 
 

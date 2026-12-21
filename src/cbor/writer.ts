@@ -26,6 +26,7 @@
  * always produces the same signature.
  */
 
+import { at, failAt, type Step } from './location.js';
 import { CborError }                    from '../errors.js';
 import { compareBytes }                 from './hex.js';
 import type { CborValue }               from './types.js';
@@ -125,7 +126,16 @@ class ByteWriter {
     }
 
 
-    write(value: CborValue): void {
+    write(value: CborValue, step?: Step): void {
+        try {
+            this.#writeItem(value);
+        } catch (error) {
+            failAt(error, value, step);
+        }
+    }
+
+
+    #writeItem(value: CborValue): void {
 
         switch (value.type) {
 
@@ -140,8 +150,8 @@ class ByteWriter {
 
             case 'array':
                 this.#head(4, BigInt(value.items.length));
-                for (const item of value.items)
-                    this.write(item);
+                for (const [index, item] of value.items.entries())
+                    this.write(item, index);
                 break;
 
             case 'map':
@@ -165,7 +175,7 @@ class ByteWriter {
                                         { clause: '3.4.3' });
 
                 this.#head(6, value.tag);
-                this.write(value.value);
+                this.write(value.value, value.tag);
                 break;
 
         }
@@ -256,6 +266,7 @@ class ByteWriter {
                 'ERR_CBOR_UNENCODABLE',
                 `The text string holds an unpaired surrogate (0x${unit.toString(16).toUpperCase()} ` +
                 `at index ${index}), which UTF-8 cannot carry.`,
+                { clause: '3.1' },
             );
 
         }
@@ -287,22 +298,23 @@ class ByteWriter {
         const options: EncodeOptions = { floats: this.floats, mapKeys: this.mapKeys };
 
         const encoded = value.entries.map(([key, entryValue]) => ({
-            key:   encode(key, options),
+            source: key,
+            key:   at(key, key, () => encode(key, options)),
             entry: entryValue,
         }));
 
         const seen = new Set<string>();
 
-        for (const { key } of encoded) {
+        for (const { key, source } of encoded) {
 
             let spelling = '';
             for (const byte of key)
                 spelling += byte.toString(16).padStart(2, '0');
 
             if (seen.has(spelling))
-                throw new CborError('ERR_CBOR_UNENCODABLE',
-                                    'A map contains the same key twice.',
-                                    { clause: '5.6' });
+                failAt(new CborError('ERR_CBOR_UNENCODABLE',
+                                     'A map contains the same key twice.',
+                                     { clause: '5.6' }), source, source);
 
             seen.add(spelling);
 
@@ -313,9 +325,9 @@ class ByteWriter {
 
         this.#head(5, BigInt(encoded.length));
 
-        for (const { key, entry } of encoded) {
+        for (const { key, entry, source } of encoded) {
             this.#bytes(key);
-            this.write(entry);
+            this.write(entry, source);
         }
 
     }

@@ -32,12 +32,13 @@
 import { ValueError }             from '../errors.js';
 import { assertSIPrefix, SIPrefix } from './prefix.js';
 import {
-    equalsExact, exponentOf, formatDecimal, mantissaOf,
+    equalsExact, exponentOf, formatDecimal, mantissaOf, snapshotDecimal,
 } from './decimal.js';
 import type { DecimalNumber }     from './decimal.js';
-import { isAffine, sameUnitQuantity, sameUnitRepresentation } from './unit.js';
+import { isAffine, sameUnitQuantity, sameUnitRepresentation, snapshotUnit } from './unit.js';
 import type { UnitRef }           from './unit.js';
-import { sameUncertaintyRepresentation } from './uncertainty.js';
+import { sameUncertaintyRepresentation, uncertainty } from './uncertainty.js';
+import { isSnapshot } from './immutable.js';
 import type { Uncertainty }       from './uncertainty.js';
 
 
@@ -85,7 +86,8 @@ export interface MetrologicalValueChanges {
 /**
  * A quantity value with its unit, prefix and uncertainty.
  *
- * Immutable. Construct it with {@link metrologicalValue}, which validates.
+ * Immutable. Construction snapshots caller-owned records and arrays without
+ * freezing the caller's objects. Factory-built immutable components are shared.
  */
 export class MetrologicalValue {
 
@@ -119,10 +121,11 @@ export class MetrologicalValue {
 
         assertSIPrefix(prefix);
 
-        this.value       = options.value;
-        this.unit        = options.unit;
+        const stated     = options.uncertainty;
+        this.value       = snapshotDecimal(options.value);
+        this.unit        = snapshotUnit(options.unit);
         this.prefix      = prefix;
-        this.uncertainty = options.uncertainty;
+        this.uncertainty = stated === undefined || isSnapshot(stated) ? stated : uncertainty(stated);
 
         Object.freeze(this);
 
