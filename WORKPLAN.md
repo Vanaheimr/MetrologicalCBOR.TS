@@ -28,7 +28,7 @@ Build the reference implementation of CBOR tag 44252 for the TypeScript/JavaScri
 - A specified text grammar (own document) + renderer + parser.
 - Document-level JSON conversion in both directions.
 - Conformance test suite: golden vectors from spec §5, the worked signed example, property-based round-trips, a negative test per normative MUST.
-- NPM publishing, dual ESM/CJS output, browser + Node. *(Revised after WP8: publishing is a hand operation with MFA and no credential lives in the repository — npm provenance is given up with it, for the reasons in [docs/releasing.md](docs/releasing.md).)*
+- NPM publishing, dual ESM/CJS output, browser + Node. *(Revised after WP8: publishing is a hand operation with MFA and no credential lives in the repository — npm provenance is given up with it, for the reasons in [docs/releasing.md](docs/releasing.md). Since 0.15.0 the output is ESM only, because two builds load every class twice.)*
 
 ### Out of scope (deliberately, matching spec §6a)
 
@@ -167,7 +167,7 @@ Estimates are focused person-days for one senior TypeScript developer, including
 ### WP0 — Project scaffolding (1–2 d) — **done 2026-08-18**
 
 - `git init`, Apache-2.0 `LICENSE` + `NOTICE`, SPDX headers policy, `README` skeleton, `CONTRIBUTING`, `SECURITY`, `CODE_OF_CONDUCT`, `CHANGELOG` (keep-a-changelog).
-- `package.json` declares the scoped public package, dual exports and Node.js ≥ 24.11.0. TypeScript, ESLint, Vitest and tsup check and build it.
+- `package.json` declares the scoped public package, one ESM export and Node.js ≥ 24.11.0. TypeScript, ESLint, Vitest and tsup check and build it.
 - CI verifies Node.js 24 and 26 and runs bundle and package checks. The tag job verifies a bare checkout and the locked snapshot before uploading the report.
 - Publishing remains a manual operation with MFA. See [docs/releasing.md](docs/releasing.md).
 - **Acceptance:** met. `npm run verify` green; `npm pack` yields 21 files — `dist/`, `README`, `LICENSE`, `NOTICE`, `CHANGELOG`, `package.json`, no sources — and the tarball imports cleanly in both ESM and CommonJS.
@@ -462,7 +462,7 @@ CI tests Node.js 24 and 26 and loads the bundle in an isolated VM without Node g
 
 | Aspect | ChargyCore.TS | This project |
 |---|---|---|
-| Build | tsup, dual browser/node dist | tsup for **ESM/CJS**, `tsc --emitDeclarationOnly` for `.d.ts` (no environment-specific code needed) |
+| Build | tsup, dual browser/node dist | tsup for **ESM only** (ESM/CJS until 0.14.0), `tsc --emitDeclarationOnly` for `.d.ts` (no environment-specific code needed) |
 | Tests | Vitest (node/browser/bundle configs) | Vitest under Node.js with an isolated bundle check |
 | Lint | ESLint flat config, typecheck script | same |
 | CI | GitHub Actions CI + nightly | same, plus a tag workflow that **verifies and cannot publish**: npm is a hand operation with MFA, and no publishing credential exists in the repository |

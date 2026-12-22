@@ -115,10 +115,10 @@ npm pack
 ```
 
 Read the file list. It should be `dist/`, the markdown documents under `docs/`,
-the licence, the notice, the readme and the changelog — around 80 files and a
-little over a megabyte, most of it source maps. 0.10.0 was 80 files and 1.29 MB
-unpacked. `tests/bundle.test.ts` asserts that shape, including that the
-generated API reference is *not* in it.
+the licence, the notice, the readme and the changelog — around 90 files and a
+little under a megabyte, much of it source maps. 0.15.0, the first without a
+CommonJS build, is 86 files and 0.87 MB unpacked. `tests/bundle.test.ts` asserts
+that shape, including that the generated API reference is *not* in it.
 
 **Tag it, push it, and let the tag workflow answer.**
 
@@ -233,6 +233,7 @@ longer theoretical. What it takes:
 | 0.12.0 | a tag 1 outside the years 0001 to 9999 is refused | npm, 2026-11-01 |
 | 0.13.0 | exact numeric inputs only; `k=1` is implicit in text and JSON | npm, 2026-12-13 |
 | 0.14.0 | the JSON output is bounded; Node.js 24.11.0 or newer | npm, 2026-12-22 |
+| 0.15.0 | ESM only, without a separate CommonJS build | npm, 2026-12-22 |
 | 1.0.0 | not made; the IANA registration it waited on was recorded 2026-08-19 | — |
 
 Everything up to and including 0.9.1 was recorded in

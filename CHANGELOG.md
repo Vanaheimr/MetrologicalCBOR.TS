@@ -11,6 +11,14 @@ was waiting on is done: IANA registered tag 44252 on 2026-08-19 — see
 
 ## [Unreleased]
 
+## [0.15.0] — 2026-12-22
+
+A minor, because the CommonJS build is gone. `import` is unaffected, and
+`require()` keeps working on every supported Node.js version. Only code that
+names `dist/index.cjs` or loads the package with a tool that cannot `require()`
+an ES module has to change. The library itself is the one in 0.14.0: the same
+input is accepted and the same output written.
+
 ### Changed
 
 - **The package is ESM only.** `dist/index.cjs` is gone. Every supported
