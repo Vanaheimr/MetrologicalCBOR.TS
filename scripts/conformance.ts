@@ -104,6 +104,7 @@ export interface VectorCase {
     text?:        string;
     parseTexts?:  { text: string }[];
     cborHex?:     string;
+    maxOutputLength?: number;
     json?:        string;
 
 }
@@ -197,6 +198,21 @@ function runDefaultReadings(testCase: VectorCase, checks: Record<string, Check>)
 
 }
 
+function runJsonLimits(testCase: VectorCase, checks: Record<string, Check>): void {
+
+    const item = decode(hexToBytes(testCase.cborHex!));
+    const maxOutputLength = testCase.maxOutputLength!;
+    try {
+        checks['toJson'] = okJson(mcborToJsonText(item, { maxOutputLength }));
+    }
+    catch (cause) {
+        if (!(cause instanceof McborError) || cause.code !== 'ERR_JSON_LIMIT_EXCEEDED')
+            throw cause;
+        checks['toJson'] = { status: 'rejected', phase: 'toJson', code: cause.code, message: cause.message };
+    }
+
+}
+
 function runDocuments(testCase: VectorCase, checks: Record<string, Check>): void {
 
     const bytes = hexToBytes(testCase.cborHex!);
@@ -247,6 +263,7 @@ const operations: Record<string, (item: VectorCase, checks: Record<string, Check
     'json-to-cbor': runJsonToCbor,
     'json-escapes': runJsonEscapes,
     'json-tags': runDocuments,
+    'json-limits': runJsonLimits,
     'parse-texts': runParseTexts,
 };
 
