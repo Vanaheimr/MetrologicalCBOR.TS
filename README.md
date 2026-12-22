@@ -37,8 +37,9 @@ the specification's worked record verify against bytes this library produced.
 npm install @vanaheimr/metrological-cbor
 ```
 
-Node.js 24.11.0 or newer. No runtime dependencies. ESM and CommonJS, with type
-declarations.
+Node.js 24.11.0 or newer. No runtime dependencies. The package is ESM,
+with type declarations. CommonJS code can load it with `require()`. TypeScript
+needs `module` set to `node20` or `nodenext` for that.
 
 ## Reading and writing a metrological value
 

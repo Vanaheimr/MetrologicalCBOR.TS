@@ -11,6 +11,15 @@ was waiting on is done: IANA registered tag 44252 on 2026-08-19 — see
 
 ## [Unreleased]
 
+### Changed
+
+- **The package is ESM only.** `dist/index.cjs` is gone. Every supported
+  Node.js version loads the ESM build with `require()`, and a project that used
+  both builds had every class twice: a `CborError` thrown through
+  `@vanaheimr/cose` was no `instanceof` the `CborError` it had required.
+  TypeScript projects that compile to CommonJS need `module: node20` or
+  `nodenext`. With `node16` and `node18` they failed with TS1479 before, too.
+
 ## [0.14.0] — 2026-12-22
 
 A minor, because it needs Node.js 24.11.0 or newer and refuses input that

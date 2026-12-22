@@ -36,26 +36,26 @@
  * than because a build happened to run first.
  */
 
-import { execSync }                 from 'node:child_process';
+import { execFileSync, execSync }      from 'node:child_process';
 import { createContext, runInContext } from 'node:vm';
 import { existsSync, readFileSync }    from 'node:fs';
 import { dirname, resolve }            from 'node:path';
 import { fileURLToPath }               from 'node:url';
+import ts                              from 'typescript';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
 
 const root   = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const bundle = resolve(root, 'dist', 'index.cjs');
+const bundle = resolve(root, 'dist', 'index.js');
 const built  = existsSync(bundle);
 
 
 /**
  * The library, loaded into a context holding only what a browser guarantees.
  *
- * The CommonJS build is used because loading it needs one `module` object and
- * no loader; the ESM build is the same code from the same source, and the pack
- * smoke test exercises that one.
+ * The published ES module is rewritten to CommonJS first, because loading that
+ * needs one `module` object and no loader. Only its exports change.
  */
 function inABrowser(): Record<string, unknown> {
 
@@ -98,7 +98,10 @@ function inABrowser(): Record<string, unknown> {
 
     const context = createContext(sandbox);
 
-    runInContext(readFileSync(bundle, 'utf8'), context, { filename: 'index.cjs' });
+    const { outputText } = ts.transpileModule(readFileSync(bundle, 'utf8'), {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    });
+    runInContext(outputText, context, { filename: 'index.js' });
 
     // The bundle assigns to `exports`; a CommonJS module may instead replace
     // `module.exports` wholesale, so both are consulted rather than assumed.
@@ -265,8 +268,71 @@ describe.runIf(built)('what the bundle does not reach for', () => {
         // `scripts/finish-build.ts` removes the duplicate; this is what stops
         // that from quietly ceasing to work.
         expect(source.match(/\/\/# sourceMappingURL=/g)?.length).toBe(1);
-        expect(readFileSync(resolve(root, 'dist', 'index.js'), 'utf8')
-                   .match(/\/\/# sourceMappingURL=/g)?.length).toBe(1);
+
+    });
+
+});
+
+
+describe.runIf(built)('the declarations, in a TypeScript project', () => {
+
+    // The package resolves its own name through `exports`, as an installed
+    // copy would, and neither consumer sets `skipLibCheck`.
+    const importing = `
+        import { parseDecimal, UnitRegistry, type DecimalNumber } from '@vanaheimr/metrological-cbor';
+        export const value: DecimalNumber = parseDecimal('1.0');
+        export const registry: UnitRegistry = UnitRegistry.standard;
+        // @ts-expect-error proves that the declarations are not resolved as any
+        export const wrong: string = registry;
+    `;
+    const requiring = `
+        import mcbor = require('@vanaheimr/metrological-cbor');
+        export const value: mcbor.DecimalNumber = mcbor.parseDecimal('1.0');
+    `;
+
+    it.each([
+        ['Node16',   'consumer.mts', importing],
+        ['Node20',   'consumer.cts', importing],
+        ['Node20',   'required.cts', requiring],
+        ['NodeNext', 'consumer.cts', importing],
+        ['NodeNext', 'consumer.mts', importing],
+        ['ESNext',   'consumer.ts',  importing],
+    ] as const)('type-check with module %s from %s', (module, name, source) => {
+
+        const file = resolve(root, 'tests', name).replace(/\\/g, '/');
+        const options: ts.CompilerOptions = {
+            module: ts.ModuleKind[module], target: ts.ScriptTarget.ES2022, lib: ['lib.es2022.d.ts', 'lib.dom.d.ts'],
+            strict: true, noEmit: true, types: [], skipLibCheck: false,
+            ...(module === 'ESNext' ? { moduleResolution: ts.ModuleResolutionKind.Bundler } : {}),
+        };
+        const disk = ts.createCompilerHost(options);
+        const program = ts.createProgram([file], options, {
+            ...disk,
+            fileExists:    path => path === file || disk.fileExists(path),
+            readFile:      path => path === file ? source : disk.readFile(path),
+            getSourceFile: (path, languageVersion) => path === file
+                ? ts.createSourceFile(path, source, languageVersion)
+                : disk.getSourceFile(path, languageVersion),
+        });
+
+        expect(ts.getPreEmitDiagnostics(program)
+                 .map(found => ts.flattenDiagnosticMessageText(found.messageText, '\n'))).toStrictEqual([]);
+
+        expect(program.getSourceFiles().some(used => used.fileName.endsWith('/dist/index.d.ts'))).toBe(true);
+
+    });
+
+    it('is one module for `import` and `require`', () => {
+
+        // In a Node.js process of its own: Vitest loads modules its own way.
+        const name = '@vanaheimr/metrological-cbor';
+        const code = `
+            import { createRequire } from 'node:module';
+            import { CborError } from '${name}';
+            process.stdout.write(String(createRequire(process.cwd() + '/')('${name}').CborError === CborError));
+        `;
+        expect(execFileSync(process.execPath, ['--input-type=module', '--eval', code],
+                            { cwd: root, encoding: 'utf8' })).toBe('true');
 
     });
 
@@ -311,7 +377,6 @@ describe.runIf(built)('what would be published', () => {
     it('is the build, the types, the licence and the documents that are documents', () => {
 
         expect(paths).toContain('dist/index.js');
-        expect(paths).toContain('dist/index.cjs');
         expect(paths).toContain('dist/index.d.ts');
         expect(paths).toContain('LICENSE');
         expect(paths).toContain('NOTICE');

@@ -19,7 +19,7 @@
  * Tidies what the bundler leaves behind.
  *
  * tsup writes the `sourceMappingURL` comment twice — once itself and once
- * through esbuild — so every bundle ends with the same line repeated. Nothing
+ * through esbuild — so the bundle ends with the same line repeated. Nothing
  * breaks: a browser and every tool that reads source maps take the last one,
  * and the two are identical. It is still wrong in an artifact that goes to a
  * registry and stays there, and a reader who notices it learns something false
@@ -38,7 +38,7 @@ const dist = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 /** `//# sourceMappingURL=…` at the very end, however many times it appears. */
 const TRAILING_MAP_COMMENTS = /(?:\s*\/\/# sourceMappingURL=[^\n]*)+\s*$/;
 
-for (const file of ['index.js', 'index.cjs']) {
+for (const file of ['index.js']) {
 
     const path   = resolve(dist, file);
     const source = readFileSync(path, 'utf8');
