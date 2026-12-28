@@ -18,8 +18,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { checkSpec, fetchSpec, FILES } from '../scripts/specification.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { checkSpec, download, fetchSpec, FILES } from '../scripts/specification.js';
 
 const first = '1'.repeat(40);
 const second = '2'.repeat(40);
@@ -136,5 +136,75 @@ describe('locked Whitepapers snapshot', () => {
         rmSync(lock(), { recursive: true });
         writeFileSync(lock(), original);
         expect(checkSpec(root)).toBe(first);
+    });
+});
+
+describe('the download of one file', () => {
+    const url = 'https://example.org/README.md';
+
+    // Plays the given answers in order and records the pauses instead of taking them.
+    async function play(...answers: (number | Error)[]) {
+        const pauses: number[] = [];
+        let requests = 0;
+        const result = await download(url, () => {
+            const answer = answers[requests++];
+            if (answer === undefined) throw new Error('one request too many');
+            return answer instanceof Error
+                ? Promise.reject(answer)
+                : Promise.resolve(new Response('# ' + String(answer), { status: answer }));
+        }, milliseconds => {
+            pauses.push(milliseconds);
+            return Promise.resolve();
+        }).then(bytes => new TextDecoder().decode(bytes), (error: unknown) => error as Error);
+        return { result, requests, pauses };
+    }
+
+    beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => undefined); });
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it('asks once when the first answer is good', async () => {
+        expect(await play(200)).toEqual({ result: '# 200', requests: 1, pauses: [] });
+        expect(console.warn).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['503', 503],
+        ['500', 500],
+        ['429', 429],
+        ['a broken connection', new TypeError('fetch failed')],
+        ['a timeout', new DOMException('timed out', 'TimeoutError')],
+    ])('tries again after %s and says so', async (_, answer) => {
+        expect(await play(answer, 200)).toEqual({ result: '# 200', requests: 2, pauses: [1_000] });
+        expect(console.warn).toHaveBeenCalledTimes(1);
+    });
+
+    it('accepts the fourth answer and gives up after it', async () => {
+        const pauses = [1_000, 4_000, 16_000];
+        expect(await play(503, 503, 503, 200)).toEqual({ result: '# 200', requests: 4, pauses });
+        const failed = await play(503, 503, 503, 503);
+        expect(failed).toMatchObject({ requests: 4, pauses });
+        expect((failed.result as Error).message).toBe('HTTP 503 for ' + url);
+    });
+
+    it('keeps the last network error as the cause', async () => {
+        const last = new TypeError('fetch failed');
+        const { result } = await play(503, 503, 503, last);
+        expect((result as Error).cause).toBe(last);
+    });
+
+    it.each([400, 401, 403, 404, 410])('does not ask again after %i', async status => {
+        const { result, requests } = await play(status);
+        expect((result as Error).message).toBe(`HTTP ${String(status)} for ${url}`);
+        expect(requests).toBe(1);
+    });
+
+    it('does not fetch a file again because its digest is wrong', async () => {
+        await fetchSpec(root, first, fixture);
+        let requests = 0;
+        await expect(fetchSpec(root, undefined, () => {
+            requests++;
+            return Promise.resolve(Buffer.from('# another file'));
+        })).rejects.toThrow(/README.md SHA-256/);
+        expect(requests).toBe(1);
     });
 });

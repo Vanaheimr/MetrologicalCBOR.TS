@@ -106,18 +106,47 @@ function checkContents(dir: string, prefix = ''): void {
     }
 }
 
-async function download(url: string): Promise<Uint8Array> {
-    const response = await fetch(url, { signal: AbortSignal.timeout(30_000), redirect: 'error' });
-    if (!response.ok)
-        throw new Error(`HTTP ${String(response.status)} for ${url}`);
-    return new Uint8Array(await response.arrayBuffer());
+/** The pauses before the second, third and fourth attempt, in milliseconds. */
+const RETRY_DELAYS: readonly number[] = [1_000, 4_000, 16_000];
+
+function pause(milliseconds: number): Promise<void> {
+    return new Promise(resolve => { setTimeout(resolve, milliseconds); });
+}
+
+/**
+ * GitHub answers a request with 503 now and then and serves the same file a
+ * moment later. Such an answer, a rate limit and a broken connection are tried
+ * again. Any other status is final. The caller checks the digest once, so a
+ * wrong file is never fetched again in the hope of a better one.
+ */
+export async function download(url: string,
+                               request: typeof fetch = fetch,
+                               wait = pause): Promise<Uint8Array> {
+    for (let attempt = 0; ; attempt++) {
+        let failure: Error;
+        let final = false;
+        try {
+            const response = await request(url, { signal: AbortSignal.timeout(30_000), redirect: 'error' });
+            if (response.ok)
+                return new Uint8Array(await response.arrayBuffer());
+            failure = new Error(`HTTP ${String(response.status)} for ${url}`);
+            final = response.status < 500 && response.status !== 429;
+        } catch (cause) {
+            failure = new Error(`No complete answer for ${url}`, { cause });
+        }
+        const delay = RETRY_DELAYS[attempt];
+        if (final || delay === undefined) throw failure;
+        console.warn(`${failure.message}. Trying again in ${String(delay / 1_000)} s.`);
+        await wait(delay);
+    }
 }
 
 /**
  * Stage an entire snapshot on the destination filesystem. Only an explicit
  * update may derive new hashes. A failed transfer never touches the old tree.
  */
-export async function fetchSpec(root: string, update?: string, get = download): Promise<string> {
+export async function fetchSpec(root: string, update?: string,
+                                get: (url: string) => Promise<Uint8Array> = download): Promise<string> {
     const stage = join(root, STAGE);
     const next = join(stage, 'next');
     const previous = join(stage, 'previous');
