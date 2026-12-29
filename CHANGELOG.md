@@ -11,6 +11,12 @@ was waiting on is done: IANA registered tag 44252 on 2026-08-19 — see
 
 ## [Unreleased]
 
+### Tooling
+
+- Type checking and declaration generation use TypeScript 7.1 through
+  `@typescript/native`. TypeDoc and typescript-eslint 8.79 still require
+  the TypeScript 6 compiler API.
+
 ## [0.15.0] — 2026-12-22
 
 A minor, because the CommonJS build is gone. `import` is unaffected, and

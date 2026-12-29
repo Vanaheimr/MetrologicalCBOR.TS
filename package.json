@@ -57,7 +57,7 @@
     "build": "npm run build:js && npm run build:types && npm run build:finish",
     "build:js": "tsup",
     "build:finish": "tsx scripts/finish-build.ts",
-    "build:types": "tsc -p tsconfig.build.json --emitDeclarationOnly",
+    "build:types": "node node_modules/@typescript/native/bin/tsc -p tsconfig.build.json --emitDeclarationOnly",
     "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\"",
     "generate:registry": "tsx scripts/generate-registry.ts",
     "check:registry": "tsx scripts/generate-registry.ts --check",
@@ -65,8 +65,8 @@
     "fetch:spec": "tsx scripts/fetch-spec.ts",
     "check:spec": "tsx scripts/fetch-spec.ts --check",
     "update:spec": "tsx scripts/fetch-spec.ts --update",
-    "typecheck": "tsc --noEmit",
-    "typecheck:examples": "tsc --noEmit -p examples/tsconfig.json",
+    "typecheck": "node node_modules/@typescript/native/bin/tsc --noEmit",
+    "typecheck:examples": "node node_modules/@typescript/native/bin/tsc --noEmit -p examples/tsconfig.json",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test": "vitest run",
@@ -100,6 +100,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.12",
+    "@typescript/native": "npm:typescript@~7.1.2",
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.17.0",
     "fast-check": "^5.0.1",
@@ -108,7 +109,7 @@
     "tsx": "^4.23.16",
     "typedoc": "^0.28.20",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.77.0",
+    "typescript-eslint": "^8.79.0",
     "vitest": "^5.1.2"
   }
 }
