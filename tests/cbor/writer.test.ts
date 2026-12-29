@@ -27,13 +27,35 @@
 import { describe, expect, it } from 'vitest';
 
 import { CborError }              from '../../src/errors.js';
-import { decodeHex, encode, encodeToHex } from '../../src/cbor/index.js';
+import { decode, decodeHex, encode, encodeToHex } from '../../src/cbor/index.js';
 import { shortestFloatWidth, toHalfBits, fromHalfBits } from '../../src/cbor/writer.js';
-import { array, bytes, float, int, map, simple, tag, text } from '../../src/cbor/types.js';
+import { array, bool, bytes, float, int, map, nullValue, simple, tag, text, undefinedValue } from '../../src/cbor/types.js';
 import { codeOf }                 from '../support/errors.js';
 
 
 describe('map keys', () => {
+
+    it('keeps bool, int, byte and text keys distinct in both orders (RFC 8949, Sections 4.2.1 and 5.6)', () => {
+
+        const mixed = map([[bool(true), int(0)], [text('a'), int(1)],
+                           [bytes(Uint8Array.of(0x61)), int(2)], [int(1), int(3)]]);
+        const sorted = 'A40103416102616101F500';
+        const original = 'A4F5006161014161020103';
+
+        expect(encodeToHex(mixed)).toBe(sorted);
+        expect(encodeToHex(mixed, { mapKeys: 'preserve' })).toBe(original);
+        expect(decodeHex(original, { strict: false })).toEqual(mixed);
+        expect(decodeHex(sorted)).toEqual(map([...mixed.entries].reverse()));
+
+    });
+
+    it.each(['sorted', 'preserve'] as const)('rejects equal byte keys with separate storage (%s)', mapKeys => {
+
+        const key = () => bytes(Uint8Array.of(0x61));
+        const duplicate = map([[key(), int(0)], [text('a'), int(1)], [key(), int(2)]]);
+        expect(codeOf(() => encode(duplicate, { mapKeys }))).toBe('ERR_CBOR_UNENCODABLE');
+
+    });
 
     it('are sorted by the bytewise order of their encodings, whatever order they were built in', () => {
 
@@ -77,7 +99,58 @@ describe('map keys', () => {
 });
 
 
+describe('simple values (RFC 8949, Section 3.3)', () => {
+
+    it('checks all 256 codes, including the dedicated and reserved values', () => {
+
+        const named = [bool(false), bool(true), nullValue, undefinedValue];
+        for (let i = 0; i <= 255; i++) {
+            const extended = Uint8Array.of(0xF8, i);
+            if (i < 32)
+                expect(codeOf(() => decode(extended))).toBe('ERR_CBOR_MALFORMED');
+            if (i >= 20 && i < 32) {
+                expect(codeOf(() => encode(simple(i)))).toBe('ERR_CBOR_UNENCODABLE');
+                if (i >= 24) continue;
+            }
+
+            const item = named[i - 20] ?? simple(i);
+            const wire = i < 24 ? Uint8Array.of(0xE0 + i) : extended;
+            expect(encode(item)).toEqual(wire);
+            expect(decode(wire)).toEqual(item);
+        }
+
+    });
+
+    it.each([0.5, NaN, Infinity, -Infinity])('refuses %s as a simple value', value => {
+        expect(codeOf(() => encode(simple(value)))).toBe('ERR_CBOR_UNENCODABLE');
+    });
+
+});
+
+
 describe('integers', () => {
+
+    it.each([2 ** 53, -(2 ** 53), Number.MAX_VALUE, 1.5, NaN, Infinity, -Infinity])(
+        'rejects %s before it can become an integer or tag number', value => {
+            for (const make of [() => int(value), () => tag(value, nullValue)]) {
+                expect(make).toThrow(CborError);
+                expect(codeOf(make)).toBe('ERR_CBOR_UNENCODABLE');
+            }
+        },
+    );
+
+    it('keeps safe numbers and exact bigints across the JavaScript precision boundary', () => {
+
+        expect(int(Number.MAX_SAFE_INTEGER)).toEqual(int(9007199254740991n));
+        expect(int(Number.MIN_SAFE_INTEGER)).toEqual(int(-9007199254740991n));
+        expect(tag(Number.MAX_SAFE_INTEGER, nullValue)).toEqual(tag(9007199254740991n, nullValue));
+        expect(encodeToHex(int(9007199254740993n))).toBe('1B0020000000000001');
+        expect(encodeToHex(int(-9007199254740993n))).toBe('3B0020000000000000');
+        expect(encodeToHex(tag(9007199254740993n, nullValue))).toBe('DB0020000000000001F6');
+        expect(codeOf(() => encode(tag(-1, nullValue)))).toBe('ERR_CBOR_UNENCODABLE');
+        expect(encodeToHex(tag((1n << 64n) - 1n, nullValue))).toBe('DBFFFFFFFFFFFFFFFFF6');
+
+    });
 
     it('use a basic integer wherever the magnitude fits, and a bignum only beyond', () => {
 

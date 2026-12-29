@@ -343,7 +343,7 @@ The CBOR layer underneath. Enforced by [reader.ts](../src/cbor/reader.ts) and
 | `ERR_CBOR_DUPLICATE_KEY` | 5.6 — the same key twice in one map |
 | `ERR_CBOR_UNSORTED_KEYS` | 4.2.1 — map keys not in bytewise order |
 | `ERR_CBOR_LIMIT_EXCEEDED` | specification 7 — a configured resource limit |
-| `ERR_CBOR_UNENCODABLE` | a value this model can hold and CBOR cannot carry: a duplicate key, a tag number past 2^64, a float that does not fit the width it was given |
+| `ERR_CBOR_UNENCODABLE` | an unsafe or nonintegral number passed to `int` or `tag`, a duplicate key, a tag outside 0..2^64−1, an invalid simple value or a float that does not fit its width |
 
 ### From this library's own layers
 

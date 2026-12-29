@@ -33,6 +33,8 @@
  * whose tags this library has never heard of.
  */
 
+import { CborError } from '../errors.js';
+
 /** An integer of any magnitude: major type 0 or 1, or the bignum tags 2 and 3. */
 export interface CborInt {
     readonly type:  'int';
@@ -143,9 +145,25 @@ export type CborValue =
 // Constructors
 // ---------------------------------------------------------------------------
 
-/** An integer of any magnitude. */
+function exactInteger(value: bigint | number): bigint {
+
+    if (typeof value === 'bigint')
+        return value;
+
+    if (!Number.isSafeInteger(value))
+        throw new CborError('ERR_CBOR_UNENCODABLE',
+                            'Expected a safe integer. Use bigint for integers outside the safe number range.');
+
+    return BigInt(value);
+
+}
+
+/**
+ * An integer of any magnitude. Use a bigint for values outside the safe integer range.
+ * @throws {CborError} if a number is not a safe integer.
+ */
 export const int = (value: bigint | number): CborInt =>
-    ({ type: 'int', value: typeof value === 'bigint' ? value : BigInt(value) });
+    ({ type: 'int', value: exactInteger(value) });
 
 /** A byte string. */
 export const bytes = (value: Uint8Array): CborBytes =>
@@ -163,9 +181,12 @@ export const array = (items: readonly CborValue[]): CborArray =>
 export const map = (entries: readonly CborEntry[]): CborMap =>
     ({ type: 'map', entries });
 
-/** A tagged data item. */
+/**
+ * A tagged data item. Use a bigint for tag numbers above Number.MAX_SAFE_INTEGER.
+ * @throws {CborError} if a number is not a safe integer.
+ */
 export const tag = (tagNumber: bigint | number, value: CborValue): CborTag =>
-    ({ type: 'tag', tag: typeof tagNumber === 'bigint' ? tagNumber : BigInt(tagNumber), value });
+    ({ type: 'tag', tag: exactInteger(tagNumber), value });
 
 /** `true` or `false`. */
 export const bool = (value: boolean): CborBool =>
@@ -200,4 +221,5 @@ export const isFloat = (value: CborValue): value is CborFloat => value.type === 
 
 /** Whether `value` is the given tag. */
 export const isTagged = (value: CborValue, tagNumber: bigint | number): value is CborTag =>
-    value.type === 'tag' && value.tag === (typeof tagNumber === 'bigint' ? tagNumber : BigInt(tagNumber));
+    value.type === 'tag' && (typeof tagNumber === 'bigint' || Number.isSafeInteger(tagNumber)) &&
+    value.tag === BigInt(tagNumber);

@@ -41,6 +41,10 @@ Node.js 24.11.0 or newer. No runtime dependencies. The package is ESM,
 with type declarations. CommonJS code can load it with `require()`. TypeScript
 needs `module` set to `node20` or `nodenext` for that.
 
+For generic CBOR, pass a safe integer or a bigint to `cbor.int()` and
+`cbor.tag()`. For example, `cbor.int(9007199254740993n)` preserves every digit.
+Converting a rounded JavaScript number to bigint cannot recover lost digits.
+
 ## Reading and writing a metrological value
 
 ```ts

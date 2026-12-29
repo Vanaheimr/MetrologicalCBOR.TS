@@ -11,8 +11,24 @@ was waiting on is done: IANA registered tag 44252 on 2026-08-19 — see
 
 ## [Unreleased]
 
+## [0.16.0] — 2026-12-29
+
+### Changed
+
+- `cbor.int()` and `cbor.tag()` require safe integers for JavaScript `number`
+  arguments. Fractions, non-finite numbers and unsafe integers raise
+  `CborError` with code `ERR_CBOR_UNENCODABLE`. Pass a bigint literal such
+  as `9007199254740993n` or use `BigInt("9007199254740993")` to retain every digit.
+- `cbor.isTagged()` returns `false` for unsafe or nonintegral numbers.
+
+### Tests
+
+- Check all 256 simple value codes, distinct map key types, duplicate byte
+  keys in both encoding orders and integer and tag precision boundaries.
+
 ### Tooling
 
+- Update `tsx` to 4.23.18.
 - Type checking and declaration generation use TypeScript 7.1 through
   `@typescript/native`. TypeDoc and typescript-eslint 8.79 still require
   the TypeScript 6 compiler API.

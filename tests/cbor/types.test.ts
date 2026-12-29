@@ -78,6 +78,15 @@ describe('isTagged', () => {
 
     });
 
+    it('never matches a rounded tag number', () => {
+
+        const item = decodeHex('DB0020000000000000F6');
+        expect(isTagged(item, 9007199254740992n)).toBe(true);
+        expect(isTagged(item, Number('9007199254740993'))).toBe(false);
+        expect(isTagged(item, NaN)).toBe(false);
+
+    });
+
     it('says no to another tag, and to what is not a tag at all', () => {
 
         const reading = decodeHex('D9ACDC820504');
