@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 GraphDefined GmbH <achim.friedland@graphdefined.com>
+ * Copyright (c) 2027 GraphDefined GmbH <achim.friedland@graphdefined.com>
  * This file is part of Metrological CBOR <https://github.com/Vanaheimr/MetrologicalCBOR.TS>
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -300,7 +300,7 @@ function emit(model: RegistryModel): string {
     const out: string[] = [];
 
     out.push('/*');
-    out.push(' * Copyright (c) 2026 GraphDefined GmbH <achim.friedland@graphdefined.com>');
+    out.push(' * Copyright (c) 2027 GraphDefined GmbH <achim.friedland@graphdefined.com>');
     out.push(' * This file is part of Metrological CBOR <https://github.com/Vanaheimr/MetrologicalCBOR.TS>');
     out.push(' *');
     out.push(' * Licensed under the Apache License, Version 2.0 (the "License");');

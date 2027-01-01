@@ -455,4 +455,4 @@ Publishing is manual with MFA. Follow [the release checklist](https://github.com
 
 [Apache License 2.0](https://github.com/Vanaheimr/MetrologicalCBOR.TS/blob/master/LICENSE) and [NOTICE](https://github.com/Vanaheimr/MetrologicalCBOR.TS/blob/master/NOTICE).
 
-Copyright 2026 GraphDefined GmbH
+Copyright 2027 GraphDefined GmbH
