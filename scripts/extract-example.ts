@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2027 GraphDefined GmbH <achim.friedland@graphdefined.com>
+ * Copyright (c) 2026-2027 GraphDefined GmbH <achim.friedland@graphdefined.com>
  * This file is part of Metrological CBOR <https://github.com/Vanaheimr/MetrologicalCBOR.TS>
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -91,7 +91,7 @@ const unsigned = require_(blocks, 134, 'one meter reading before signing');
 const signed   = require_(blocks, 221, 'the same reading as a COSE_Sign1');
 
 const output = `/*
- * Copyright (c) 2027 GraphDefined GmbH <achim.friedland@graphdefined.com>
+ * Copyright (c) 2026-2027 GraphDefined GmbH <achim.friedland@graphdefined.com>
  * This file is part of Metrological CBOR <https://github.com/Vanaheimr/MetrologicalCBOR.TS>
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
